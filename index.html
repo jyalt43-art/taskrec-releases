@@ -9,27 +9,27 @@
 <!-- Shows a taskrec bet live. The view-only code is the part of the link after #, which browsers
      never send to the web host. Without it there is nothing here. The key below is a public one. -->
 <style>
-  :root { color-scheme: dark; --muted: rgba(255,255,255,.72); --line: rgba(255,255,255,.2); --card: rgba(38,44,62,.62); --go: #5fdba7; }
+  :root { color-scheme: dark; --muted: #a6a6a6; --line: #3a3a3a; --row: #242424; }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; color: #fff; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: radial-gradient(900px 700px at 15% 0, #1f3f96, transparent), radial-gradient(900px 800px at 60% 110%, #8c2f63, transparent), #191a30;
-         background-attachment: fixed; }
+  body { margin: 0; min-height: 100vh; color: #fff; background: #000; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 960px; margin: 0 auto; padding: 28px 16px 48px; display: grid; gap: 14px; }
   h1, h2, p { margin: 0; }
   h1 { font-size: 26px; font-weight: 600; }
   h2 { font-size: 17px; font-weight: 600; }
   .muted { color: var(--muted); font-size: 14px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; min-width: 0; }
+  .card { border: 1px solid var(--line); border-radius: 4px; padding: 18px; min-width: 0; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .time { font-size: clamp(34px, 9vw, 62px); font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .money { font-size: 21px; font-weight: 600; margin: 6px 0 2px; }
-  .on { color: var(--go); }
+  .live { background: #fff; color: #000; border-color: #fff; }        /* whoever is counting right now */
+  .live .muted { color: #4a4a4a; }
+  .live .on { color: #000; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid rgba(255,255,255,.1); vertical-align: top; }
+  th, td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid var(--row); vertical-align: top; }
   th { color: var(--muted); font-weight: 400; font-size: 14px; border: 0; }
   tr.later td { color: var(--muted); }
   ul { list-style: none; margin: 8px 0 0; padding: 0; }
-  li { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.1); display: grid; grid-template-columns: 84px 1fr; gap: 8px; }
+  li { padding: 6px 0; border-top: 1px solid var(--row); display: grid; grid-template-columns: 84px 1fr; gap: 8px; }
   li:first-child { border: 0; }
   #board { display: contents; }
   #error:empty, [hidden], #board[hidden] { display: none; }
@@ -133,7 +133,9 @@ function draw() {
     const c = $("#players").children[i], sum = Object.values(p.days).reduce((x, y) => x + y, 0);
     put(c.children[1], hms(day !== null ? secs(p, day) : left > 0 ? 0 : sum));
     put(c.children[2], doing(p, now));
-    c.children[2].classList.toggle("on", c.children[2].textContent === "Counting now");
+    const on = c.children[2].textContent === "Counting now";
+    c.classList.toggle("live", on);
+    c.children[2].classList.toggle("on", on);
   });
   $("#today").hidden = day === null;
   if (day !== null) {
