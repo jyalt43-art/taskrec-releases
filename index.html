@@ -61,6 +61,12 @@
   #log td:nth-child(1) { width: 92px; color: var(--muted); white-space: nowrap; }
   #log td:nth-child(2) { width: 84px; }
   #log td:nth-child(3) span { color: var(--muted); }
+  .did { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 0; border-top: 1px solid var(--row); }
+  .did label { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+  .did input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: #fff; }
+  .did input[type=time] { font: inherit; font-size: 16px; color: #fff; background: var(--chip); border: 0; border-radius: 10px; padding: 5px 10px; }
+  .did label[hidden] { display: none; }
+  .did .muted { margin-left: auto; }
   #more { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; margin-top: 10px; }
   #board { display: contents; }
   #error:empty, [hidden], #board[hidden] { display: none; }
@@ -81,6 +87,7 @@
   <header><h1>Bet</h1><p id="head" class="muted">Loading…</p><p id="error" role="status"></p></header>
   <div id="board" hidden>
     <section class="two" id="players"></section>
+    <section class="card" id="workouts" hidden><h2></h2><p class="muted">Check one when you're done. It counts once a day, and the time ends when you check it unless you change the end.</p></section>
     <section class="card" id="chart">
       <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
       <div class="picks"><label id="style"><svg id="kind" viewBox="0 0 18 18" aria-hidden="true"><path/></svg><select aria-label="Chart style"></select><svg id="open" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 7l4 4 4-4"/></svg></label><div id="units" role="group" aria-label="Show"></div></div>
@@ -111,6 +118,15 @@ const EVERY = 3000, OFFLINE = 90, DAY = 86400;
 const COUNTED = { education: "Education time in taskrec, such as Physics and Biology", roblox: "Time in the Roblox game" };
 const $ = s => document.querySelector(s);
 let bet = null, got = 0, noted = "";
+// Checking off a workout needs a code of its own, which the link for viewing doesn't have. It comes
+// once in a private link, stays in this browser, and is taken out of the address so it isn't passed on.
+const WORKOUTS = { workout: ["Workout", 3600], cardio: ["Cardio", 1800] };
+let own = "";
+try {
+  const [view, add] = location.hash.split("&add=");
+  if (add) { localStorage.betAdd = add; history.replaceState(null, "", view); }
+  own = localStorage.betAdd || "";
+} catch { /* private window: viewing only */ }
 
 function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
 function put(e, text) { if (e.textContent !== text) e.textContent = text; }
@@ -156,10 +172,11 @@ function build() {
     const c = el("button", "", "card side");
     c.type = "button";
     c.append(el("span", p.name, "name"), el("span", "", "time"), el("span", "", "muted"),
-             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), ...Array.from({ length: 4 }, () => el("span", "", "paper")));
+             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), ...Array.from({ length: 5 }, () => el("span", "", "paper")));
     c.onclick = () => pick("side", p.id);
     $("#players").append(c);
   }
+  buildWorkouts();
   for (const t of ["Day", bet.players[0].name, bet.players[1].name, "Difference", "Result"]) $("#days thead tr").append(el("th", t));
   for (let d = 0; d < bet.days; d++) {
     const r = el("tr", "");
@@ -197,6 +214,64 @@ function build() {
   new ResizeObserver(draw).observe(roll);
 }
 
+/* Workouts, checked off by hand. Only in the browser that has the code. */
+const ticks = {};
+function buildWorkouts() {
+  const p = bet.players.find(p => p.counts === "education");
+  if (!own || !p) return;
+  put($("#workouts h2"), `${p.name}'s workouts today`);
+  for (const k in WORKOUTS) {
+    const row = el("div", "", "did"), name = el("label", ""), box = el("input", ""), when = el("label", "Ended at", "end"), time = el("input", ""), said = el("span", "", "muted");
+    box.type = "checkbox"; time.type = "time";
+    name.append(box, el("span", `${WORKOUTS[k][0]} (${dur(WORKOUTS[k][1]).replace("1h 00m", "1 hour").replace("30m", "30 minutes")})`));
+    when.append(time);
+    row.append(name, when, said);
+    time.oninput = () => { ticks[k].typed = !!time.value; };
+    box.onchange = () => check(k, box.checked);
+    ticks[k] = { box, time, when, said, typed: false, busy: false };
+    $("#workouts").append(row);
+  }
+  $("#workouts").append(el("p", "", "muted"));
+  $("#workouts").hidden = false;
+}
+async function check(k, on) {
+  const x = ticks[k], body = { code: own, what: k, off: !on };
+  if (on && x.typed) {
+    const [h, m] = x.time.value.split(":"), t = new Date((bet.now + (performance.now() - got) / 1000) * 1000);
+    const now = t / 1000;
+    t.setHours(h, m, 0, 0);
+    if (t / 1000 > now) { x.box.checked = false; put($("#workouts > p:last-child"), "That end time hasn't come yet."); return; }
+    body.ended = t / 1000;
+  }
+  x.busy = x.box.disabled = true;
+  let wrong = "";
+  try {
+    const r = await ask("bet_workout", body);
+    if (!r.ok) {
+      const why = (await r.json()).message;
+      wrong = { "unknown code": "This browser's private link isn't right. Open it again.", "only today": "Only today's workouts can be added.",
+        "overlaps": "That's at the same time as the other one. Change the end time.", "already added": "It's added already.",
+        "too many changes today": "That's too many changes for one day.", "not during the bet": "The bet isn't running." }[why] || "That didn't work. Try again.";
+    } else { bet = await r.json(); got = performance.now(); x.typed = false; }
+  } catch { wrong = "Can't reach the scoreboard. Try again."; }
+  x.busy = x.box.disabled = false;
+  put($("#workouts > p:last-child"), wrong);
+  draw();
+}
+function drawWorkouts(day) {
+  if (!ticks.workout) return;
+  $("#workouts").hidden = day === null;
+  const p = bet.players.find(p => p.counts === "education"), mine = (p.workout_list || []).filter(w => w[3] === day);
+  for (const k in ticks) {
+    const x = ticks[k], w = mine.find(w => w[2] === k), clock = t => show(t, { hour: "2-digit", minute: "2-digit" });
+    if (x.busy) continue;
+    x.box.checked = !!w;
+    x.when.hidden = !!w;
+    put(x.said, w ? `${clock(w[0])} to ${clock(w[1])}` : "");
+    if (!x.typed && document.activeElement !== x.time) x.time.value = clock(bet.now + (performance.now() - got) / 1000);
+  }
+}
+
 /* The chart. Each player's total for a day is a line through its corner points; the money and the
    lead at any second follow from the two lines, by the same rules as the tables below. */
 const RANGES = { hour: { name: "1 hour", secs: 3600 }, half: { name: "12 hours", secs: 43200 },
@@ -231,6 +306,13 @@ const along = (p, d) => (bet.added_counts ? p.added?.[d] || 0 : 0) + (bet.pauses
 // Paper time and the time after leaving a subject for good have their own times.
 const awaySecs = (p, d) => (bet.paper_counts ? p.paper?.[d] || 0 : 0) + (bet.after_counts ? p.after?.[d] || 0 : 0);
 const awayRows = p => [...(bet.paper_counts ? p.paper_list || [] : []), ...(bet.after_counts ? p.after_list || [] : [])];
+// Workouts too, less whatever of them was already counted as study.
+const gym = (p, d) => p.workout?.[d] || 0;
+const within = (rows, from, to) => rows.reduce((sum, [x, y]) => sum + Math.max(0, Math.min(y, to) - Math.max(x, from)), 0);
+function gymBy(p, d, t) {
+  const from = bet.starts + d * DAY, all = within(p.workout_list || [], from, from + DAY);
+  return all ? within(p.workout_list, from, t) * gym(p, d) / all : 0;
+}
 function lines(now, secs) {                   // player id -> day -> [[time, seconds], ...]
   const out = {};
   for (const p of bet.players) out[p.id] = Array.from({ length: bet.days }, (_, d) => [[bet.starts + d * DAY, 0]]);
@@ -239,7 +321,7 @@ function lines(now, secs) {                   // player id -> day -> [[time, sec
     const t = Math.min(now, bet.starts + (d + 1) * DAY);
     if (t < l[0][0]) return;
     while (l.length > 1 && l.at(-1)[0] >= t) l.pop();
-    l.push([t, secs(p, d) - awaySecs(p, d) - along(p, d)]);
+    l.push([t, secs(p, d) - awaySecs(p, d) - along(p, d) - gym(p, d)]);
   });
   return out;
 }
@@ -257,8 +339,7 @@ function drawChart(now, secs) {
   // Study on paper has its own times. It's part of the money only once the bet counts it.
   // Clicks away and short pauses come along with the study they belong to.
   const clicks = (p, d, t) => { const l = L[p.id][d], all = l.at(-1)[1]; return all ? along(p, d) * at(l, t) / all : 0; };
-  const extra = (p, d, t) => clicks(p, d, t) + awayRows(p).reduce((sum, [x, y]) =>
-    sum + Math.max(0, Math.min(y, t) - Math.max(x, bet.starts + d * DAY)), 0);
+  const extra = (p, d, t) => clicks(p, d, t) + within(awayRows(p), bet.starts + d * DAY, t) + gymBy(p, d, t);
   const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t) + extra(a, d, t)), y = Math.floor(at(L[b.id][d], t) + extra(b, d, t)); return view.unit === "money" ? settle(x, y) : x - y; };
   const whole = [0];
   for (let d = 0; d < bet.days; d++) whole.push(whole[d] + one(d, bet.starts + (d + 1) * DAY));
@@ -467,10 +548,13 @@ function draw() {
     put(c.children[7], bet.pauses_counts && pauses ? `${hms(pauses)} of it short taskrec pauses` : "");
     const gone = day !== null ? p.after?.[day] || 0 : left > 0 ? 0 : Object.values(p.after || {}).reduce((x, y) => x + y, 0);
     put(c.children[8], bet.after_counts && gone ? `${hms(gone)} of it after leaving the screen` : "");
+    const fit = day !== null ? gym(p, day) : left > 0 ? 0 : Object.values(p.workout || {}).reduce((x, y) => x + y, 0);
+    put(c.children[9], fit ? `${hms(fit)} of it working out` : "");
     const on = c.children[2].textContent === "Counting now";
     c.classList.toggle("live", on);
     c.children[2].classList.toggle("on", on);
   });
+  drawWorkouts(day);
   $("#today").hidden = day === null;
   if (day !== null) {
     const x = secs(a, day), y = secs(b, day), gap = Math.abs(x - y);
