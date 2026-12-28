@@ -104,6 +104,9 @@
 "use strict";
 const API = "https://cqitffonlpgodtwbdeoz.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_ufDHZF56lOvUT_AFkjcwCA_Rn9VKDb3";
+const WHY = { problem: ". A problem was open", follows: ". A problem or solution was open afterwards",
+  same: ". The same subject was open before and after", glance: ". Only as long as the page had been open",
+  left: ". As long as was just spent on it, up to 15 minutes" };
 const EVERY = 3000, OFFLINE = 90, DAY = 86400;
 const COUNTED = { education: "Education time in taskrec, such as Physics and Biology", roblox: "Time in the Roblox game" };
 const $ = s => document.querySelector(s);
@@ -142,7 +145,7 @@ function told(n) {
   return { gap: () => `${who} was offline from ${moment(d.from)} to ${moment(d.to)}`,
     less: () => `${who}'s time on ${dayName(d.day)} went down from ${dur(d.before)} to ${dur(d.after)}: history was deleted or counted differently`,
     more: () => `${who} gained ${dur(d.seconds)} within ${dur(d.passed)}: history was counted differently, or it was recorded while offline`,
-    paper: () => `${who} studied on paper from ${moment(d.from)} to ${moment(d.to)}: ${String(d.subject).replaceAll("_", " ").replace(/^./, c => c.toUpperCase())}`,
+    paper: () => `${who} studied on paper from ${moment(d.from)} to ${moment(d.to)}: ${String(d.subject).replaceAll("_", " ").replace(/^./, c => c.toUpperCase())}${WHY[d.why] || ""}`,
     joined: () => `${who} joined`, resumed: () => `${who} is sharing again`, stopped: () => `${who} stopped sharing`,
     choices: () => `${who} changed what counts as what in taskrec`,
     log_on: () => `${who} turned on the detailed log`, log_off: () => `${who} turned off the detailed log` }[n.kind]?.() ?? `${who}: ${n.kind}`;
@@ -153,7 +156,7 @@ function build() {
     const c = el("button", "", "card side");
     c.type = "button";
     c.append(el("span", p.name, "name"), el("span", "", "time"), el("span", "", "muted"),
-             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), el("span", "", "paper"), el("span", "", "paper"), el("span", "", "paper"));
+             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), ...Array.from({ length: 4 }, () => el("span", "", "paper")));
     c.onclick = () => pick("side", p.id);
     $("#players").append(c);
   }
@@ -225,6 +228,9 @@ const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" 
 
 // Clicks away and taskrec's own short pauses: only their total for the day is known.
 const along = (p, d) => (bet.added_counts ? p.added?.[d] || 0 : 0) + (bet.pauses_counts ? p.pauses?.[d] || 0 : 0);
+// Paper time and the time after leaving a subject for good have their own times.
+const awaySecs = (p, d) => (bet.paper_counts ? p.paper?.[d] || 0 : 0) + (bet.after_counts ? p.after?.[d] || 0 : 0);
+const awayRows = p => [...(bet.paper_counts ? p.paper_list || [] : []), ...(bet.after_counts ? p.after_list || [] : [])];
 function lines(now, secs) {                   // player id -> day -> [[time, seconds], ...]
   const out = {};
   for (const p of bet.players) out[p.id] = Array.from({ length: bet.days }, (_, d) => [[bet.starts + d * DAY, 0]]);
@@ -233,7 +239,7 @@ function lines(now, secs) {                   // player id -> day -> [[time, sec
     const t = Math.min(now, bet.starts + (d + 1) * DAY);
     if (t < l[0][0]) return;
     while (l.length > 1 && l.at(-1)[0] >= t) l.pop();
-    l.push([t, secs(p, d) - (bet.paper_counts ? p.paper?.[d] || 0 : 0) - along(p, d)]);
+    l.push([t, secs(p, d) - awaySecs(p, d) - along(p, d)]);
   });
   return out;
 }
@@ -251,8 +257,8 @@ function drawChart(now, secs) {
   // Study on paper has its own times. It's part of the money only once the bet counts it.
   // Clicks away and short pauses come along with the study they belong to.
   const clicks = (p, d, t) => { const l = L[p.id][d], all = l.at(-1)[1]; return all ? along(p, d) * at(l, t) / all : 0; };
-  const extra = (p, d, t) => clicks(p, d, t) + (bet.paper_counts ? (p.paper_list || []).reduce((sum, [x, y]) =>
-    sum + Math.max(0, Math.min(y, t) - Math.max(x, bet.starts + d * DAY)), 0) : 0);
+  const extra = (p, d, t) => clicks(p, d, t) + awayRows(p).reduce((sum, [x, y]) =>
+    sum + Math.max(0, Math.min(y, t) - Math.max(x, bet.starts + d * DAY)), 0);
   const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t) + extra(a, d, t)), y = Math.floor(at(L[b.id][d], t) + extra(b, d, t)); return view.unit === "money" ? settle(x, y) : x - y; };
   const whole = [0];
   for (let d = 0; d < bet.days; d++) whole.push(whole[d] + one(d, bet.starts + (d + 1) * DAY));
@@ -459,6 +465,8 @@ function draw() {
       : `Clicks away under a minute: ${hms(clicks)}. Not in the bet until both players agree`);
     const pauses = day !== null ? p.pauses?.[day] || 0 : left > 0 ? 0 : Object.values(p.pauses || {}).reduce((x, y) => x + y, 0);
     put(c.children[7], bet.pauses_counts && pauses ? `${hms(pauses)} of it short taskrec pauses` : "");
+    const gone = day !== null ? p.after?.[day] || 0 : left > 0 ? 0 : Object.values(p.after || {}).reduce((x, y) => x + y, 0);
+    put(c.children[8], bet.after_counts && gone ? `${hms(gone)} of it after leaving the screen` : "");
     const on = c.children[2].textContent === "Counting now";
     c.classList.toggle("live", on);
     c.children[2].classList.toggle("on", on);
