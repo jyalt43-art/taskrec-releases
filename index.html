@@ -9,7 +9,7 @@
 <!-- Shows a taskrec bet live. The view-only code is the part of the link after #, which browsers
      never send to the web host. Without it there is nothing here. The key below is a public one. -->
 <style>
-  :root { color-scheme: dark; --muted: #a6a6a6; --line: #3a3a3a; --row: #242424; }
+  :root { color-scheme: dark; --muted: #a6a6a6; --line: #3a3a3a; --row: #242424; --up: #2dd36f; --down: #e5383b; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; color: #fff; background: #000; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 960px; margin: 0 auto; padding: 28px 16px 48px; display: grid; gap: 14px; }
@@ -24,6 +24,23 @@
   .live { background: #fff; color: #000; border-color: #fff; }        /* whoever is counting right now */
   .live .muted { color: #4a4a4a; }
   .live .on { color: #000; font-weight: 600; }
+  button { font: inherit; color: inherit; background: none; cursor: pointer; }
+  button:focus-visible, canvas:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  .side { text-align: left; display: flex; flex-direction: column; }
+  .side span { display: block; }
+  .side .name { font-size: 17px; font-weight: 600; }
+  .side .view { margin-top: auto; padding-top: 8px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+  .side[aria-pressed=true] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
+  .side[aria-pressed=true] .view { text-decoration: none; font-weight: 600; }
+  .picks { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; }
+  .picks div { display: flex; }
+  .picks button { border: 1px solid var(--line); padding: 6px 12px; font-size: 14px; margin-left: -1px; }
+  .picks button[aria-pressed=true] { background: #fff; color: #000; }
+  .worth { font-size: clamp(28px, 7vw, 44px); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .worth i { font-style: normal; font-size: .7em; }
+  .worth.up i { color: var(--up); } .worth.down i { color: var(--down); }
+  canvas { display: block; width: 100%; height: 380px; touch-action: pan-y; }
+  #read { min-height: 42px; margin-top: 8px; font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid var(--row); vertical-align: top; }
   th { color: var(--muted); font-weight: 400; font-size: 14px; border: 0; }
@@ -35,6 +52,8 @@
   #error:empty, [hidden], #board[hidden] { display: none; }
   @media (max-width: 560px) {
     .card { padding: 14px; }
+    .picks button { padding: 6px 9px; }
+    canvas { height: 320px; }
     .money { font-size: 17px; }
     .two { gap: 10px; }
     th:nth-child(4), td:nth-child(4) { display: none; }
@@ -47,6 +66,12 @@
   <header><h1>Bet</h1><p id="head" class="muted">Loading…</p><p id="error" role="status"></p></header>
   <div id="board" hidden>
     <section class="two" id="players"></section>
+    <section class="card" id="chart">
+      <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
+      <div class="picks"><div id="ranges" role="group" aria-label="How far back"></div><div id="units" role="group" aria-label="Show"></div></div>
+      <canvas tabindex="0" role="img"></canvas>
+      <p class="muted" id="read"></p>
+    </section>
     <section class="two">
       <div class="card" id="today"><h2>Today</h2><p class="money"></p><p class="muted"></p></div>
       <div class="card" id="pot"><h2>The pot</h2><p class="money"></p><p class="muted"></p></div>
@@ -57,7 +82,7 @@
 </main>
 <script>
 "use strict";
-const API = "https://cqitffonlpgodtwbdeoz.supabase.co/rest/v1/rpc/bet_view";
+const API = "https://cqitffonlpgodtwbdeoz.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_ufDHZF56lOvUT_AFkjcwCA_Rn9VKDb3";
 const EVERY = 10000, OFFLINE = 90, DAY = 86400;
 const COUNTED = { education: "Education time in taskrec, such as Physics and Biology", roblox: "Time in the Roblox game" };
@@ -103,8 +128,11 @@ function told(n) {
 
 function build() {
   for (const p of bet.players) {
-    const c = el("div", "", "card");
-    c.append(el("h2", p.name), el("p", "", "time"), el("p", "", "muted"), el("p", COUNTED[p.counts] || "", "muted"));
+    const c = el("button", "", "card side");
+    c.type = "button";
+    c.append(el("span", p.name, "name"), el("span", "", "time"), el("span", "", "muted"),
+             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"));
+    c.onclick = () => pick("side", p.id);
     $("#players").append(c);
   }
   for (const t of ["Day", bet.players[0].name, bet.players[1].name, "Difference", "Result"]) $("thead tr").append(el("th", t));
@@ -114,6 +142,189 @@ function build() {
     $("tbody").append(r);
   }
   $("#board").hidden = false;
+  for (const [box, what, all] of [["#ranges", "range", RANGES], ["#units", "unit", UNITS]])
+    for (const k in all) {
+      const b = el("button", all[k].name);
+      b.type = "button"; b.dataset.k = k; b.onclick = () => pick(what, k);
+      $(box).append(b);
+    }
+  canvas.onpointermove = canvas.onpointerdown = e => { point(e.offsetX); };
+  canvas.onpointerleave = () => { hover = null; draw(); };
+  canvas.onblur = () => { hover = null; draw(); };
+  canvas.onkeydown = e => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!by || !candles.length) return;
+    e.preventDefault();
+    const i = hover === null ? candles.length - 1 : candles.findIndex(c => c.from === hover) + by;
+    hover = candles[Math.max(0, Math.min(candles.length - 1, i))].from;
+    draw();
+  };
+  new ResizeObserver(draw).observe(canvas);
+}
+
+/* The chart. Each player's total for a day is a line through its corner points; the money and the
+   lead at any second follow from the two lines, by the same rules as the tables below. */
+const RANGES = { hour: { name: "1 hour", secs: 3600 }, half: { name: "12 hours", secs: 43200 },
+                 day: { name: "1 day", secs: DAY }, total: { name: "Total", secs: Infinity } };
+const UNITS = { money: { name: "Money", least: 500, steps: [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000] },
+                time: { name: "Time ahead", least: 600, steps: [60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800] } };
+const SIZES = [5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 10800], MOST = 73;
+const TICKS = [15, 30, 60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800];
+const canvas = $("canvas"), points = new Map();
+let asked = 0, candles = [], hover = null, plot = null;
+const kept = (() => { try { return JSON.parse(localStorage.bet || "{}"); } catch { return {}; } })();
+const view = { side: kept.side, range: RANGES[kept.range] ? kept.range : "total", unit: UNITS[kept.unit] ? kept.unit : "money" };
+
+function pick(what, value) {
+  view[what] = value; hover = null;
+  try { localStorage.bet = JSON.stringify(view); } catch { /* private window: not remembered */ }
+  draw();
+}
+const cash = c => `$${Math.floor(Math.abs(c) / 100).toLocaleString("en-CA")}.${two(Math.round(Math.abs(c)) % 100)}`;
+const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" ? cash(v) : hms(Math.abs(v)));
+const span = s => s < 60 ? `${s} seconds` : s < 3600 ? (s === 60 ? "1 minute" : `${s / 60} minutes`) : s === 3600 ? "1 hour" : `${s / 3600} hours`;
+
+function lines(now, secs) {                   // player id -> day -> [[time, seconds], ...]
+  const out = {};
+  for (const p of bet.players) out[p.id] = Array.from({ length: bet.days }, (_, d) => [[bet.starts + d * DAY, 0]]);
+  for (const [, p, d, at, s] of [...points.values()].sort((x, y) => x[3] - y[3] || x[0] - y[0])) out[p]?.[d]?.push([at, s]);
+  for (const p of bet.players) out[p.id].forEach((l, d) => {     // up to this second, as on the cards
+    const t = Math.min(now, bet.starts + (d + 1) * DAY);
+    if (t < l[0][0]) return;
+    while (l.length > 1 && l.at(-1)[0] >= t) l.pop();
+    l.push([t, secs(p, d)]);
+  });
+  return out;
+}
+function at(line, t) {
+  let lo = 0, hi = line.length - 1;
+  if (t >= line[hi][0]) return line[hi][1];
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (line[m][0] <= t) lo = m; else hi = m; }
+  const [t0, s0] = line[lo], [t1, s1] = line[hi];
+  return t <= t0 || t1 === t0 ? s0 : s0 + (s1 - s0) * (t - t0) / (t1 - t0);
+}
+
+function drawChart(now, secs) {
+  const me = bet.players.find(p => p.id === view.side) || bet.players[0], sign = me === bet.players[0] ? 1 : -1;
+  const [a, b] = bet.players, L = lines(now, secs), end = bet.starts + bet.days * DAY, till = Math.min(now, end);
+  const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t)), y = Math.floor(at(L[b.id][d], t)); return view.unit === "money" ? settle(x, y) : x - y; };
+  const whole = [0];
+  for (let d = 0; d < bet.days; d++) whole.push(whole[d] + one(d, bet.starts + (d + 1) * DAY));
+  const value = t => {
+    if (t <= bet.starts) return 0;
+    const d = Math.min(bet.days - 1, Math.floor((t - bet.starts) / DAY));
+    return sign * (whole[d] + one(d, t)) || 0;
+  };
+  const last = value(till);
+
+  put($("#chart h2"), `${me.name}'s side`);
+  $(".worth").className = "worth " + (last > 0 ? "up" : last < 0 ? "down" : "");
+  put($(".worth i"), last > 0 ? "▲" : last < 0 ? "▼" : "");
+  put($(".worth span"), signed(last) + (view.unit === "money" ? ` ${bet.currency}` : ""));
+  const other = me === a ? b : a;
+  put($("#means"), view.unit === "money"
+    ? (last > 0 ? `${other.name} owes ${me.name}, all days together.` : last < 0 ? `${me.name} owes ${other.name}, all days together.` : "Nobody owes anything.")
+    : (last > 0 ? `${me.name} is ahead, all days together.` : last < 0 ? `${me.name} is behind, all days together.` : "It's level."));
+  for (const [box, k] of [["#ranges", view.range], ["#units", view.unit]])
+    for (const x of $(box).children) x.setAttribute("aria-pressed", x.dataset.k === k);
+  bet.players.forEach((p, i) => {
+    const c = $("#players").children[i];
+    c.setAttribute("aria-pressed", p === me);
+    put(c.children[4], p === me ? `Viewing as ${p.name}` : `View as ${p.name}`);
+  });
+
+  // Candles
+  const back = Math.max(bet.starts, till - RANGES[view.range].secs), long = Math.max(0, till - back);
+  const size = SIZES.find(s => long / s <= MOST - 1) || SIZES.at(-1);
+  const from = bet.starts + Math.floor((back - bet.starts) / size) * size;
+  const corners = [...L[a.id], ...L[b.id]].flat().map(q => q[0]).filter(t => t > from && t < till).sort((x, y) => x - y);
+  candles = [];
+  for (let t = from, k = 0; t < till; t += size) {
+    const to = Math.min(t + size, till), open = value(t), close = value(to);
+    let high = Math.max(open, close), low = Math.min(open, close);
+    const see = u => { const v = value(u); if (v > high) high = v; if (v < low) low = v; };
+    for (let i = 1; i < 10; i++) see(t + (to - t) * i / 10);
+    for (; k < corners.length && corners[k] < to; k++) see(corners[k]);
+    candles.push({ from: t, to, open, close, high, low });
+  }
+
+  // Scales
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  if (!w) return;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  const g = canvas.getContext("2d"), u = UNITS[view.unit];
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.font = "12px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  let hi = Math.max(0, ...candles.map(c => c.high)), lo = Math.min(0, ...candles.map(c => c.low));
+  const more = Math.max(0, u.least - (hi - lo)) / 2, pad = Math.max(hi - lo, u.least) * .1;
+  hi += more + pad; lo -= more + pad;
+  const right = 72, bottom = 24, W = w - right, H = h - bottom;
+  const slots = Math.max(candles.length, 24), slot = W / slots;
+  const X = t => (t - from) / size * slot, Y = v => (hi - v) / (hi - lo) * H;
+  const css = getComputedStyle(document.documentElement), up = css.getPropertyValue("--up").trim(), down = css.getPropertyValue("--down").trim();
+  plot = { slot, W };
+
+  // Above the line is earning, below it is losing
+  g.globalAlpha = .07;
+  g.fillStyle = up; g.fillRect(0, 0, W, Y(0));
+  g.fillStyle = down; g.fillRect(0, Y(0), W, H - Y(0));
+  g.globalAlpha = 1;
+  const step = u.steps.find(s => (hi - lo) / s <= 7) || Math.ceil((hi - lo) / 7 / u.steps.at(-1)) * u.steps.at(-1);
+  const axis = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" ? `$${Math.abs(v / 100).toLocaleString("en-CA")}` : `${Math.floor(Math.abs(v) / 3600)}:${two(Math.floor(Math.abs(v) / 60) % 60)}`);
+  g.textBaseline = "middle"; g.textAlign = "left";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const y = Math.round(Y(v)) + .5;
+    if (v) { g.strokeStyle = "#242424"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    if (Math.abs(Y(v) - Y(last)) > 16 && y > 6 && y < H - 6) { g.fillStyle = "#a6a6a6"; g.fillText(axis(v), W + 8, y); }
+  }
+  const every = TICKS.find(s => slots * size / s <= Math.max(2, W / 84)) || TICKS.at(-1);
+  g.textAlign = "center"; g.fillStyle = "#a6a6a6";
+  for (let t = bet.starts + Math.ceil((from - bet.starts) / every) * every; X(t) < W; t += every) {
+    const midnight = (t - bet.starts) % DAY === 0;
+    const text = midnight ? show(t, { weekday: "short" }) + (every < DAY ? " 00:00" : "")
+      : show(t, { hour: "2-digit", minute: "2-digit", ...(every < 60 ? { second: "2-digit" } : {}) });
+    const half = g.measureText(text).width / 2;
+    if (X(t) + half < W + 20) g.fillText(text, Math.max(half, X(t)), H + 14);
+  }
+
+  for (const c of candles) {
+    const x = X(c.from) + slot / 2, wide = Math.max(1, Math.min(14, slot * .68));
+    g.fillStyle = c.close > c.open ? up : c.close < c.open ? down : "#a6a6a6";
+    const top = Y(Math.max(c.open, c.close)), low = Y(Math.min(c.open, c.close));
+    if (c.high > c.low) g.fillRect(x - .5, Y(c.high), 1, Math.max(1, Y(c.low) - Y(c.high)));
+    g.fillRect(x - wide / 2, low - top < 2 ? (top + low) / 2 - 1 : top, wide, Math.max(2, low - top));
+  }
+  g.fillStyle = "#fff"; g.fillRect(0, Math.round(Y(0)), W, 1);
+  g.textAlign = "left"; g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
+  const label = view.unit === "money" ? "Nobody owes" : "Level", clear = candles.length * slot < W - 100;
+  g.textAlign = clear ? "right" : "left";
+  g.lineWidth = 4; g.strokeStyle = "#000"; g.strokeText(label, clear ? W - 4 : 4, last < 0 ? Y(0) - 6 : Y(0) + 15);
+  g.fillText(label, clear ? W - 4 : 4, last < 0 ? Y(0) - 6 : Y(0) + 15);
+  g.lineWidth = 1; g.textBaseline = "middle"; g.textAlign = "left";
+  if (candles.length) {
+    const y = Y(last);
+    g.setLineDash([2, 3]); g.strokeStyle = "#a6a6a6"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#fff"; g.fillRect(W, y - 10, right, 20);
+    g.fillStyle = "#000"; g.fillText(signed(last), W + 6, y + .5);
+  } else {
+    g.fillStyle = "#a6a6a6"; g.textAlign = "center"; g.fillText(`The chart starts ${moment(bet.starts)}.`, W / 2, Y(0) - 28);
+  }
+
+  const c = candles.find(x => x.from === hover);
+  if (c) {
+    const x = Math.round(X(c.from) + slot / 2) + .5;
+    g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+  }
+  const clock = t => show(t, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  put($("#read"), c ? `${show(c.from, { weekday: "short" })} ${clock(c.from)} to ${clock(c.to)}. Start ${signed(c.open)}, high ${signed(c.high)}, low ${signed(c.low)}, end ${signed(c.close)}.`
+    : candles.length ? `Each candle is ${span(size)}. Green is a gain for ${me.name}, red is a loss. Point at a candle for its numbers.` : "");
+  canvas.setAttribute("aria-label", `Chart from ${me.name}'s side, ${RANGES[view.range].name}: now ${signed(last)}. The days are in the table below.`);
+}
+function point(x) {
+  const c = plot && candles[Math.max(0, Math.min(candles.length - 1, Math.floor(x / plot.slot)))];
+  hover = c ? c.from : null;
+  draw();
 }
 
 function draw() {
@@ -152,6 +363,7 @@ function draw() {
     [dayName(d), ...(begun ? [dur(x), dur(y), dur(Math.abs(x - y)), debt(cents[d]) + (d === day ? " so far" : "")]
       : ["–", "–", "–", ""])].forEach((t, i) => put(r.children[i], t));
   });
+  drawChart(now, secs);
   const key = JSON.stringify(bet.notes);
   if (key !== noted) {
     noted = key;
@@ -163,17 +375,24 @@ function draw() {
   }
 }
 
+async function ask(what, body) {
+  return fetch(API + what, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
+                             body: JSON.stringify(body), signal: AbortSignal.timeout(9000) });
+}
 async function load() {
   const code = decodeURIComponent(location.hash.slice(1));
   if (!code) { put($("#head"), "Open this page with the full link you were sent."); return; }
   try {
-    const r = await fetch(API, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
-                                 body: JSON.stringify({ code }), signal: AbortSignal.timeout(9000) });
+    const [r, c] = await Promise.all([ask("bet_view", { code }), ask("bet_chart", { code, since: asked })]);
     if (!r.ok) {
       const wrong = (await r.text()).includes("unknown code");
       if (wrong && !bet) put($("#head"), "This link isn't complete. Copy all of it and try again.");
       throw new Error(wrong ? "" : r.status);
     }
+    if (!c.ok) throw new Error(c.status);
+    const news = await c.json();
+    for (const q of news.points) points.set(q[0], q);
+    asked = news.now - 60;                    // a little again, for a report that was being saved
     const first = !bet;
     bet = await r.json();
     got = performance.now();
