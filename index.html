@@ -29,7 +29,10 @@
   .side { text-align: left; display: flex; flex-direction: column; }
   .side span { display: block; }
   .side .name { font-size: 17px; font-weight: 600; }
-  .side .view { margin-top: auto; padding-top: 8px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+  .side .paper { order: 1; font-variant-numeric: tabular-nums; }
+  .side .paper:empty { display: none; }
+  .side .time, .side .name { order: 0; } .side .muted { order: 2; }
+  .side .view { order: 3; margin-top: auto; padding-top: 8px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
   .side[aria-pressed=true] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
   .side[aria-pressed=true] .view { text-decoration: none; font-weight: 600; }
   .picks { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; }
@@ -39,15 +42,20 @@
   .worth { font-size: clamp(28px, 7vw, 44px); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
   .worth i { font-style: normal; font-size: .7em; }
   .worth.up i { color: var(--up); } .worth.down i { color: var(--down); }
-  canvas { display: block; width: 100%; height: 380px; touch-action: pan-y; }
+  #roll { overflow-x: auto; overflow-y: hidden; }
+  #roll:focus-within { outline: none; }
+  #wide { min-width: 100%; }
+  canvas { display: block; position: sticky; left: 0; width: 100%; height: 380px; }
+  #latest { border: 1px solid var(--line); padding: 4px 10px; font-size: 14px; margin-top: 8px; }
   #read { min-height: 42px; margin-top: 8px; font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid var(--row); vertical-align: top; }
   th { color: var(--muted); font-weight: 400; font-size: 14px; border: 0; }
   tr.later td { color: var(--muted); }
-  ul { list-style: none; margin: 8px 0 0; padding: 0; }
-  li { padding: 6px 0; border-top: 1px solid var(--row); display: grid; grid-template-columns: 84px 1fr; gap: 8px; }
-  li:first-child { border: 0; }
+  #log td:nth-child(1) { width: 92px; color: var(--muted); white-space: nowrap; }
+  #log td:nth-child(2) { width: 84px; }
+  #log td:nth-child(3) span { color: var(--muted); }
+  #more { border: 1px solid var(--line); padding: 6px 12px; font-size: 14px; margin-top: 10px; }
   #board { display: contents; }
   #error:empty, [hidden], #board[hidden] { display: none; }
   @media (max-width: 560px) {
@@ -56,8 +64,9 @@
     canvas { height: 320px; }
     .money { font-size: 17px; }
     .two { gap: 10px; }
-    th:nth-child(4), td:nth-child(4) { display: none; }
-    td, li { font-size: 14px; }
+    #days th:nth-child(4), #days td:nth-child(4) { display: none; }
+    td { font-size: 14px; }
+    #log td:nth-child(1) { width: 78px; } #log td:nth-child(2) { width: 66px; }
   }
 </style>
 </head>
@@ -69,15 +78,20 @@
     <section class="card" id="chart">
       <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
       <div class="picks"><div id="ranges" role="group" aria-label="How far back"></div><div id="units" role="group" aria-label="Show"></div></div>
-      <canvas tabindex="0" role="img"></canvas>
+      <div id="roll"><div id="wide"><canvas tabindex="0" role="img"></canvas></div></div>
+      <button type="button" id="latest" hidden>Back to now</button>
       <p class="muted" id="read"></p>
     </section>
     <section class="two">
       <div class="card" id="today"><h2>Today</h2><p class="money"></p><p class="muted"></p></div>
       <div class="card" id="pot"><h2>The pot</h2><p class="money"></p><p class="muted"></p></div>
     </section>
-    <section class="card"><h2>Day by day</h2><table><thead><tr></tr></thead><tbody></tbody></table></section>
-    <section class="card"><h2>What happened</h2><ul></ul></section>
+    <section class="card" id="days"><h2>Day by day</h2><table><thead><tr></tr></thead><tbody></tbody></table></section>
+    <section class="card" id="log"><h2>What happened</h2>
+      <div class="picks"><div id="whose" role="group" aria-label="Whose log"></div></div>
+      <p class="muted" id="quiet"></p>
+      <table><thead><tr><th>Time</th><th>Name</th><th>What</th></tr></thead><tbody></tbody></table>
+      <button type="button" id="more" hidden>Show older</button></section>
   </div>
 </main>
 <script>
@@ -122,8 +136,10 @@ function told(n) {
   return { gap: () => `${who} was offline from ${moment(d.from)} to ${moment(d.to)}`,
     less: () => `${who}'s time on ${dayName(d.day)} went down from ${dur(d.before)} to ${dur(d.after)}: history was deleted or counted differently`,
     more: () => `${who} gained ${dur(d.seconds)} within ${dur(d.passed)}: history was counted differently, or it was recorded while offline`,
+    paper: () => `${who} studied on paper from ${moment(d.from)} to ${moment(d.to)}: ${String(d.subject).replaceAll("_", " ").replace(/^./, c => c.toUpperCase())}`,
     joined: () => `${who} joined`, resumed: () => `${who} is sharing again`, stopped: () => `${who} stopped sharing`,
-    choices: () => `${who} changed what counts as what in taskrec` }[n.kind]?.() ?? `${who}: ${n.kind}`;
+    choices: () => `${who} changed what counts as what in taskrec`,
+    log_on: () => `${who} turned on the detailed log`, log_off: () => `${who} turned off the detailed log` }[n.kind]?.() ?? `${who}: ${n.kind}`;
 }
 
 function build() {
@@ -131,17 +147,23 @@ function build() {
     const c = el("button", "", "card side");
     c.type = "button";
     c.append(el("span", p.name, "name"), el("span", "", "time"), el("span", "", "muted"),
-             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"));
+             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), el("span", "", "paper"));
     c.onclick = () => pick("side", p.id);
     $("#players").append(c);
   }
-  for (const t of ["Day", bet.players[0].name, bet.players[1].name, "Difference", "Result"]) $("thead tr").append(el("th", t));
+  for (const t of ["Day", bet.players[0].name, bet.players[1].name, "Difference", "Result"]) $("#days thead tr").append(el("th", t));
   for (let d = 0; d < bet.days; d++) {
     const r = el("tr", "");
     for (let i = 0; i < 5; i++) r.append(el("td", ""));
-    $("tbody").append(r);
+    $("#days tbody").append(r);
   }
   $("#board").hidden = false;
+  for (const [k, name] of [[bet.players[1].id, bet.players[1].name], [bet.players[0].id, bet.players[0].name], ["both", "Both"]]) {
+    const b = el("button", name);
+    b.type = "button"; b.dataset.k = k; b.onclick = () => { shown = 60; pick("who", k); };
+    $("#whose").append(b);
+  }
+  $("#more").onclick = () => { shown += 200; draw(); };
   for (const [box, what, all] of [["#ranges", "range", RANGES], ["#units", "unit", UNITS]])
     for (const k in all) {
       const b = el("button", all[k].name);
@@ -149,6 +171,8 @@ function build() {
       $(box).append(b);
     }
   canvas.onpointermove = canvas.onpointerdown = e => { point(e.offsetX); };
+  roll.onscroll = () => { if (performance.now() - moved > 80) follow = roll.scrollLeft >= roll.scrollWidth - roll.clientWidth - 4; draw(); };
+  $("#latest").onclick = () => { follow = true; draw(); };
   canvas.onpointerleave = () => { hover = null; draw(); };
   canvas.onblur = () => { hover = null; draw(); };
   canvas.onkeydown = e => {
@@ -159,7 +183,7 @@ function build() {
     hover = candles[Math.max(0, Math.min(candles.length - 1, i))].from;
     draw();
   };
-  new ResizeObserver(draw).observe(canvas);
+  new ResizeObserver(draw).observe(roll);
 }
 
 /* The chart. Each player's total for a day is a line through its corner points; the money and the
@@ -168,21 +192,21 @@ const RANGES = { hour: { name: "1 hour", secs: 3600 }, half: { name: "12 hours",
                  day: { name: "1 day", secs: DAY }, total: { name: "Total", secs: Infinity } };
 const UNITS = { money: { name: "Money", least: 500, steps: [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000] },
                 time: { name: "Time ahead", least: 600, steps: [60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800] } };
-const SIZES = [5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 10800], MOST = 73;
+const SIZE = 60, SLOT = { hour: 0, half: 3, day: 2, total: 1 };     // every candle is one minute; its least width in pixels
 const TICKS = [15, 30, 60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800];
-const canvas = $("canvas"), points = new Map();
+const canvas = $("canvas"), roll = $("#roll"), points = new Map();
+let follow = true, moved = 0;                 // stay at the newest candle, until scrolled back
 let asked = 0, candles = [], hover = null, plot = null;
 const kept = (() => { try { return JSON.parse(localStorage.bet || "{}"); } catch { return {}; } })();
-const view = { side: kept.side, range: RANGES[kept.range] ? kept.range : "total", unit: UNITS[kept.unit] ? kept.unit : "money" };
+const view = { side: kept.side, who: kept.who, range: RANGES[kept.range] ? kept.range : "total", unit: UNITS[kept.unit] ? kept.unit : "money" };
 
 function pick(what, value) {
-  view[what] = value; hover = null;
+  view[what] = value; hover = null; follow = true;
   try { localStorage.bet = JSON.stringify(view); } catch { /* private window: not remembered */ }
   draw();
 }
 const cash = c => `$${Math.floor(Math.abs(c) / 100).toLocaleString("en-CA")}.${two(Math.round(Math.abs(c)) % 100)}`;
 const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" ? cash(v) : hms(Math.abs(v)));
-const span = s => s < 60 ? `${s} seconds` : s < 3600 ? (s === 60 ? "1 minute" : `${s / 60} minutes`) : s === 3600 ? "1 hour" : `${s / 3600} hours`;
 
 function lines(now, secs) {                   // player id -> day -> [[time, seconds], ...]
   const out = {};
@@ -192,7 +216,7 @@ function lines(now, secs) {                   // player id -> day -> [[time, sec
     const t = Math.min(now, bet.starts + (d + 1) * DAY);
     if (t < l[0][0]) return;
     while (l.length > 1 && l.at(-1)[0] >= t) l.pop();
-    l.push([t, secs(p, d)]);
+    l.push([t, secs(p, d) - (bet.paper_counts ? p.paper?.[d] || 0 : 0)]);
   });
   return out;
 }
@@ -205,9 +229,12 @@ function at(line, t) {
 }
 
 function drawChart(now, secs) {
-  const me = bet.players.find(p => p.id === view.side) || bet.players[0], sign = me === bet.players[0] ? 1 : -1;
+  const me = bet.players.find(p => p.id === view.side) || bet.players[1], sign = me === bet.players[0] ? 1 : -1;
   const [a, b] = bet.players, L = lines(now, secs), end = bet.starts + bet.days * DAY, till = Math.min(now, end);
-  const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t)), y = Math.floor(at(L[b.id][d], t)); return view.unit === "money" ? settle(x, y) : x - y; };
+  // Study on paper has its own times. It's part of the money only once the bet counts it.
+  const extra = (p, d, t) => bet.paper_counts ? (p.paper_list || []).reduce((sum, [x, y]) =>
+    sum + Math.max(0, Math.min(y, t) - Math.max(x, bet.starts + d * DAY)), 0) : 0;
+  const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t) + extra(a, d, t)), y = Math.floor(at(L[b.id][d], t) + extra(b, d, t)); return view.unit === "money" ? settle(x, y) : x - y; };
   const whole = [0];
   for (let d = 0; d < bet.days; d++) whole.push(whole[d] + one(d, bet.starts + (d + 1) * DAY));
   const value = t => {
@@ -233,24 +260,33 @@ function drawChart(now, secs) {
     put(c.children[4], p === me ? `Viewing as ${p.name}` : `View as ${p.name}`);
   });
 
-  // Candles
-  const back = Math.max(bet.starts, till - RANGES[view.range].secs), long = Math.max(0, till - back);
-  const size = SIZES.find(s => long / s <= MOST - 1) || SIZES.at(-1);
-  const from = bet.starts + Math.floor((back - bet.starts) / size) * size;
-  const corners = [...L[a.id], ...L[b.id]].flat().map(q => q[0]).filter(t => t > from && t < till).sort((x, y) => x - y);
+  // One candle a minute. The chart is as long as the range needs and scrolls sideways; only the
+  // candles in sight are worked out and drawn.
+  const size = SIZE, w = roll.clientWidth, right = 72, W = w - right;
+  if (!w) return;
+  const back = Math.max(bet.starts, till - RANGES[view.range].secs);
+  const first = bet.starts + Math.floor((back - bet.starts) / size) * size, all = Math.max(0, Math.ceil((till - first) / size));
+  const slot = Math.max(SLOT[view.range], W / (view.range === "hour" ? 61 : Math.max(all, 61)));
+  const long = Math.max(w, Math.ceil(all * slot) + right);
+  if ($("#wide").offsetWidth !== long) { moved = performance.now(); $("#wide").style.width = `${long}px`; }
+  canvas.style.width = `${w}px`;
+  if (follow && roll.scrollLeft < long - w - 1) { moved = performance.now(); roll.scrollLeft = long - w; }
+  $("#latest").hidden = follow || long <= w;
+  const skip = Math.min(Math.floor(Math.max(0, roll.scrollLeft) / slot), Math.max(0, all - 1)), from = first + skip * size;
+  const until = Math.min(till, from + Math.floor(W / slot + .001) * size);
+  const corners = [...L[a.id], ...L[b.id]].flat().map(q => q[0]).filter(t => t > from && t < until).sort((x, y) => x - y);
   candles = [];
-  for (let t = from, k = 0; t < till; t += size) {
+  for (let t = from, k = 0; t < until; t += size) {
     const to = Math.min(t + size, till), open = value(t), close = value(to);
     let high = Math.max(open, close), low = Math.min(open, close);
     const see = u => { const v = value(u); if (v > high) high = v; if (v < low) low = v; };
-    for (let i = 1; i < 10; i++) see(t + (to - t) * i / 10);
+    for (let i = 1; i < 6; i++) see(t + (to - t) * i / 6);
     for (; k < corners.length && corners[k] < to; k++) see(corners[k]);
     candles.push({ from: t, to, open, close, high, low });
   }
 
   // Scales
-  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
-  if (!w) return;
+  const h = canvas.clientHeight, dpr = devicePixelRatio || 1;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const g = canvas.getContext("2d"), u = UNITS[view.unit];
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -259,8 +295,7 @@ function drawChart(now, secs) {
   let hi = Math.max(0, ...candles.map(c => c.high)), lo = Math.min(0, ...candles.map(c => c.low));
   const more = Math.max(0, u.least - (hi - lo)) / 2, pad = Math.max(hi - lo, u.least) * .1;
   hi += more + pad; lo -= more + pad;
-  const right = 72, bottom = 24, W = w - right, H = h - bottom;
-  const slots = Math.max(candles.length, 24), slot = W / slots;
+  const bottom = 24, H = h - bottom, slots = W / slot;
   const X = t => (t - from) / size * slot, Y = v => (hi - v) / (hi - lo) * H;
   const css = getComputedStyle(document.documentElement), up = css.getPropertyValue("--up").trim(), down = css.getPropertyValue("--down").trim();
   plot = { slot, W };
@@ -276,7 +311,7 @@ function drawChart(now, secs) {
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const y = Math.round(Y(v)) + .5;
     if (v) { g.strokeStyle = "#242424"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-    if (Math.abs(Y(v) - Y(last)) > 16 && y > 6 && y < H - 6) { g.fillStyle = "#a6a6a6"; g.fillText(axis(v), W + 8, y); }
+    if (Math.abs(Y(v) - Math.max(10, Math.min(H - 10, Y(last)))) > 16 && y > 6 && y < H - 6) { g.fillStyle = "#a6a6a6"; g.fillText(axis(v), W + 8, y); }
   }
   const every = TICKS.find(s => slots * size / s <= Math.max(2, W / 84)) || TICKS.at(-1);
   g.textAlign = "center"; g.fillStyle = "#a6a6a6";
@@ -303,7 +338,7 @@ function drawChart(now, secs) {
   g.fillText(label, clear ? W - 4 : 4, last < 0 ? Y(0) - 6 : Y(0) + 15);
   g.lineWidth = 1; g.textBaseline = "middle"; g.textAlign = "left";
   if (candles.length) {
-    const y = Y(last);
+    const y = Math.max(10, Math.min(H - 10, Y(last)));      // at the edge while it's out of sight
     g.setLineDash([2, 3]); g.strokeStyle = "#a6a6a6"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     g.fillStyle = "#fff"; g.fillRect(W, y - 10, right, 20);
     g.fillStyle = "#000"; g.fillText(signed(last), W + 6, y + .5);
@@ -318,7 +353,7 @@ function drawChart(now, secs) {
   }
   const clock = t => show(t, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   put($("#read"), c ? `${show(c.from, { weekday: "short" })} ${clock(c.from)} to ${clock(c.to)}. Start ${signed(c.open)}, high ${signed(c.high)}, low ${signed(c.low)}, end ${signed(c.close)}.`
-    : candles.length ? `Each candle is ${span(size)}. Green is a gain for ${me.name}, red is a loss. Point at a candle for its numbers.` : "");
+    : candles.length ? `Each candle is one minute.${long > w ? " Scroll sideways to go back." : ""} Green is a gain for ${me.name}, red is a loss. Point at a candle for its numbers.` : "");
   canvas.setAttribute("aria-label", `Chart from ${me.name}'s side, ${RANGES[view.range].name}: now ${signed(last)}. The days are in the table below.`);
 }
 function point(x) {
@@ -344,6 +379,9 @@ function draw() {
     const c = $("#players").children[i], sum = Object.values(p.days).reduce((x, y) => x + y, 0);
     put(c.children[1], hms(day !== null ? secs(p, day) : left > 0 ? 0 : sum));
     put(c.children[2], doing(p, now));
+    const paper = d => p.paper?.[d] || 0, sheets = day !== null ? paper(day) : left > 0 ? 0 : Object.values(p.paper || {}).reduce((x, y) => x + y, 0);
+    put(c.children[5], p.counts !== "education" ? "" : bet.paper_counts ? `${hms(sheets)} of it on paper`
+      : `On paper: ${hms(sheets)}. Not in the bet until both players agree`);
     const on = c.children[2].textContent === "Counting now";
     c.classList.toggle("live", on);
     c.children[2].classList.toggle("on", on);
@@ -357,22 +395,53 @@ function draw() {
   }
   put($("#pot .money"), debt(cents.reduce((x, y) => x + y, 0)));
   put($("#pot .muted"), "All days added up" + (day !== null ? ", with today as it stands." : "."));
-  [...$("tbody").children].forEach((r, d) => {
+  [...$("#days tbody").children].forEach((r, d) => {
     const begun = now >= bet.starts + d * DAY, x = secs(a, d), y = secs(b, d);
     r.className = begun ? "" : "later";
     [dayName(d), ...(begun ? [dur(x), dur(y), dur(Math.abs(x - y)), debt(cents[d]) + (d === day ? " so far" : "")]
       : ["–", "–", "–", ""])].forEach((t, i) => put(r.children[i], t));
   });
   drawChart(now, secs);
-  const key = JSON.stringify(bet.notes);
-  if (key !== noted) {
-    noted = key;
-    $("ul").replaceChildren(...(bet.notes.length ? bet.notes : [null]).map(n => {
-      const li = el("li", "");
-      if (n) li.append(el("span", moment(n.at), "muted"), el("span", told(n))); else li.append(el("span", "Nothing yet.", "muted"));
-      return li;
-    }));
+  drawLog();
+}
+
+/* What happened: what the server noted itself, and each player's own log if they share it. */
+const PLAYING = ["Roblox", "Minecraft", "Chess", "Browser games"], HOPPED = ["Discord", "Instagram", "TikTok", "X (Twitter)", "Reddit",
+  "Facebook", "Messenger", "WhatsApp", "Messages", "Snapchat", "Telegram", "Threads", "Pinterest", "Slack", "Chess.com", "Lichess", "YouTube",
+  "Netflix", "Twitch", "Disney+", "Prime Video", "Crave", "Apple TV", "Spotify", "Apple Music", "SoundCloud", "the Roblox website"];
+const STUDY = ["Physics olympiad", "Physics", "Math olympiad", "Mathematics", "Chemistry", "Biology", "Computer science", "English", "History", "Economics"];
+const log = new Map();
+let shown = 60;
+function did(kind, what) {
+  if (kind === "left") return "left the computer";
+  if (kind === "paused") return "paused taskrec";
+  const does = PLAYING.includes(what) ? `started playing ${what}` : HOPPED.includes(what) ? `hopped on ${what}`
+    : STUDY.includes(what) ? `started ${what}` : what === "Study" ? "started studying" : what === "something else" ? "switched to something else" : `opened ${what}`;
+  return kind === "back" ? `came back and ${does}` : does;
+}
+function drawLog() {
+  const who = view.who === "both" || bet.players.some(p => p.id === view.who) ? view.who : bet.players[1].id;
+  for (const b of $("#whose").children) b.setAttribute("aria-pressed", b.dataset.k === String(who));
+  const key = JSON.stringify([bet.notes, log.size, who, shown, bet.players.map(p => p.log_on)]);
+  if (key === noted) return;                  // only when there's news
+  noted = key;
+  const name = id => bet.players.find(p => p.id === id).name, rows = [], next = {};
+  for (const n of bet.notes) rows.push([n.at, n.player, told(n).replace(`${name(n.player)}'s`, "").replace(name(n.player), "").trim(), ""]);
+  for (const [, id, at, kind, what, counts] of [...log.values()].sort((x, y) => y[2] - x[2])) {
+    const more = [kind !== "left" && next[id] ? dur(Math.max(60, next[id] - at)) : "", counts ? "counts for the bet" : ""].filter(Boolean).join(", ");
+    rows.push([at, id, did(kind, what), more]);
+    next[id] = at;
   }
+  const mine = rows.filter(x => who === "both" || x[1] === who).sort((x, y) => y[0] - x[0]);
+  $("#log tbody").replaceChildren(...mine.slice(0, shown).map(([at, id, text, more]) => {
+    const tr = el("tr", ""), td = el("td", text[0].toUpperCase() + text.slice(1));
+    if (more) td.append(el("span", ` (${more})`));
+    tr.append(el("td", moment(at)), el("td", name(id)), td);
+    return tr;
+  }));
+  const quiet = bet.players.filter(p => (who === "both" || p.id === who) && !p.log_on).map(p => p.name);
+  put($("#quiet"), quiet.length ? `${quiet.join(" and ")} ${quiet.length > 1 ? "haven't" : "hasn't"} turned on the detailed log in taskrec, so only the main events are here.` : "");
+  $("#more").hidden = mine.length <= shown;
 }
 
 async function ask(what, body) {
@@ -392,6 +461,13 @@ async function load() {
     if (!c.ok) throw new Error(c.status);
     const news = await c.json();
     for (const q of news.points) points.set(q[0], q);
+    for (let i = 0; i < 20; i++) {            // the log is only ever added to, so just what's new
+      const l = await ask("bet_log", { code, after: Math.max(0, ...log.keys()) });
+      if (!l.ok) throw new Error(l.status);
+      const lines = await l.json();
+      for (const x of lines) log.set(x[0], x);
+      if (lines.length < 1000) break;
+    }
     asked = news.now - 60;                    // a little again, for a report that was being saved
     const first = !bet;
     bet = await r.json();
