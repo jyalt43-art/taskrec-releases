@@ -153,7 +153,7 @@ function build() {
     const c = el("button", "", "card side");
     c.type = "button";
     c.append(el("span", p.name, "name"), el("span", "", "time"), el("span", "", "muted"),
-             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), el("span", "", "paper"), el("span", "", "paper"));
+             el("span", COUNTED[p.counts] || "", "muted"), el("span", "", "view"), el("span", "", "paper"), el("span", "", "paper"), el("span", "", "paper"));
     c.onclick = () => pick("side", p.id);
     $("#players").append(c);
   }
@@ -223,6 +223,8 @@ function keep() { try { localStorage.bet = JSON.stringify(view); } catch { /* pr
 const cash = c => `$${Math.floor(Math.abs(c) / 100).toLocaleString("en-CA")}.${two(Math.round(Math.abs(c)) % 100)}`;
 const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" ? cash(v) : hms(Math.abs(v)));
 
+// Clicks away and taskrec's own short pauses: only their total for the day is known.
+const along = (p, d) => (bet.added_counts ? p.added?.[d] || 0 : 0) + (bet.pauses_counts ? p.pauses?.[d] || 0 : 0);
 function lines(now, secs) {                   // player id -> day -> [[time, seconds], ...]
   const out = {};
   for (const p of bet.players) out[p.id] = Array.from({ length: bet.days }, (_, d) => [[bet.starts + d * DAY, 0]]);
@@ -231,7 +233,7 @@ function lines(now, secs) {                   // player id -> day -> [[time, sec
     const t = Math.min(now, bet.starts + (d + 1) * DAY);
     if (t < l[0][0]) return;
     while (l.length > 1 && l.at(-1)[0] >= t) l.pop();
-    l.push([t, secs(p, d) - (bet.paper_counts ? p.paper?.[d] || 0 : 0) - (bet.added_counts ? p.added?.[d] || 0 : 0)]);
+    l.push([t, secs(p, d) - (bet.paper_counts ? p.paper?.[d] || 0 : 0) - along(p, d)]);
   });
   return out;
 }
@@ -247,8 +249,8 @@ function drawChart(now, secs) {
   const me = bet.players.find(p => p.id === view.side) || bet.players[1], sign = me === bet.players[0] ? 1 : -1;
   const [a, b] = bet.players, L = lines(now, secs), end = bet.starts + bet.days * DAY, till = Math.min(now, end);
   // Study on paper has its own times. It's part of the money only once the bet counts it.
-  // Clicks away come along with the study they belong to: only their total for the day is known.
-  const clicks = (p, d, t) => { const l = L[p.id][d], all = l.at(-1)[1]; return bet.added_counts && all ? (p.added?.[d] || 0) * at(l, t) / all : 0; };
+  // Clicks away and short pauses come along with the study they belong to.
+  const clicks = (p, d, t) => { const l = L[p.id][d], all = l.at(-1)[1]; return all ? along(p, d) * at(l, t) / all : 0; };
   const extra = (p, d, t) => clicks(p, d, t) + (bet.paper_counts ? (p.paper_list || []).reduce((sum, [x, y]) =>
     sum + Math.max(0, Math.min(y, t) - Math.max(x, bet.starts + d * DAY)), 0) : 0);
   const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t) + extra(a, d, t)), y = Math.floor(at(L[b.id][d], t) + extra(b, d, t)); return view.unit === "money" ? settle(x, y) : x - y; };
@@ -455,6 +457,8 @@ function draw() {
     const clicks = day !== null ? p.added?.[day] || 0 : left > 0 ? 0 : Object.values(p.added || {}).reduce((x, y) => x + y, 0);
     put(c.children[6], p.counts !== "education" ? "" : bet.added_counts ? `${hms(clicks)} of it clicks away under a minute`
       : `Clicks away under a minute: ${hms(clicks)}. Not in the bet until both players agree`);
+    const pauses = day !== null ? p.pauses?.[day] || 0 : left > 0 ? 0 : Object.values(p.pauses || {}).reduce((x, y) => x + y, 0);
+    put(c.children[7], bet.pauses_counts && pauses ? `${hms(pauses)} of it short taskrec pauses` : "");
     const on = c.children[2].textContent === "Counting now";
     c.classList.toggle("live", on);
     c.children[2].classList.toggle("on", on);
