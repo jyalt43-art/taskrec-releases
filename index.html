@@ -511,7 +511,7 @@ function drawLog() {
   if (key === noted) return;                  // only when there's news
   noted = key;
   const name = id => bet.players.find(p => p.id === id).name, rows = [], next = {};
-  for (const n of bet.notes) rows.push([n.at, n.player, told(n).replace(`${name(n.player)}'s`, "").replace(name(n.player), "").trim(), ""]);
+  for (const n of bet.notes) rows.push([n.at, n.player, told(n).replace(`${name(n.player)}'s`, "").replace(name(n.player), "").replace(/^[:\s]+/, "").trim(), ""]);
   for (const [, id, at, kind, what, counts] of [...log.values()].sort((x, y) => y[2] - x[2])) {
     const more = [kind !== "left" && next[id] ? dur(Math.max(60, next[id] - at)) : "", counts ? "counts for the bet" : ""].filter(Boolean).join(", ");
     rows.push([at, id, did(kind, what), more]);
