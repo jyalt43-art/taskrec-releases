@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Bet</title>
+<!-- Shows a taskrec bet live. The view-only code is the part of the link after #, which browsers
+     never send to the web host. Without it there is nothing here. The key below is a public one. -->
+<style>
+  :root { color-scheme: dark; --muted: rgba(255,255,255,.72); --line: rgba(255,255,255,.2); --card: rgba(38,44,62,.62); --go: #5fdba7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; color: #fff; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: radial-gradient(900px 700px at 15% 0, #1f3f96, transparent), radial-gradient(900px 800px at 60% 110%, #8c2f63, transparent), #191a30;
+         background-attachment: fixed; }
+  main { max-width: 960px; margin: 0 auto; padding: 28px 16px 48px; display: grid; gap: 14px; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 26px; font-weight: 600; }
+  h2 { font-size: 17px; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; min-width: 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .time { font-size: clamp(34px, 9vw, 62px); font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .money { font-size: 21px; font-weight: 600; margin: 6px 0 2px; }
+  .on { color: var(--go); }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid rgba(255,255,255,.1); vertical-align: top; }
+  th { color: var(--muted); font-weight: 400; font-size: 14px; border: 0; }
+  tr.later td { color: var(--muted); }
+  ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  li { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.1); display: grid; grid-template-columns: 84px 1fr; gap: 8px; }
+  li:first-child { border: 0; }
+  #board { display: contents; }
+  #error:empty, [hidden], #board[hidden] { display: none; }
+  @media (max-width: 560px) {
+    .card { padding: 14px; }
+    .money { font-size: 17px; }
+    .two { gap: 10px; }
+    th:nth-child(4), td:nth-child(4) { display: none; }
+    td, li { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Bet</h1><p id="head" class="muted">Loading…</p><p id="error" role="status"></p></header>
+  <div id="board" hidden>
+    <section class="two" id="players"></section>
+    <section class="two">
+      <div class="card" id="today"><h2>Today</h2><p class="money"></p><p class="muted"></p></div>
+      <div class="card" id="pot"><h2>The pot</h2><p class="money"></p><p class="muted"></p></div>
+    </section>
+    <section class="card"><h2>Day by day</h2><table><thead><tr></tr></thead><tbody></tbody></table></section>
+    <section class="card"><h2>What happened</h2><ul></ul></section>
+  </div>
+</main>
+<script>
+"use strict";
+const API = "https://cqitffonlpgodtwbdeoz.supabase.co/rest/v1/rpc/bet_view";
+const KEY = "sb_publishable_ufDHZF56lOvUT_AFkjcwCA_Rn9VKDb3";
+const EVERY = 10000, OFFLINE = 90, DAY = 86400;
+const COUNTED = { education: "Education time in taskrec, such as Physics and Biology", roblox: "Time in the Roblox game" };
+const $ = s => document.querySelector(s);
+let bet = null, got = 0, noted = "";
+
+function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+function put(e, text) { if (e.textContent !== text) e.textContent = text; }
+const two = n => String(n).padStart(2, "0");
+const hms = s => `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s) % 60)}`;
+function dur(s) { const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${two(m % 60)}m` : `${m}m`; }
+const show = (t, o) => new Date(t * 1000).toLocaleString("en-CA", { hour12: false, ...o });
+const moment = t => show(t, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const dayName = d => show(bet.starts + d * DAY + DAY / 2, { weekday: "short", month: "short", day: "numeric" });
+
+/* The money: the same rules as taskrec/bet.py */
+function settle(a, b) {                       // cents player 1 gets from player 2; negative the other way
+  const diff = a - b, gap = Math.abs(diff);
+  if (gap <= bet.free_seconds) return 0;
+  return Math.sign(diff) * Math.floor((gap * bet.rate_cents * 2 + 3600) / 7200);
+}
+function debt(cents) {
+  if (!cents) return "Nobody owes anything";
+  const [w, l] = cents > 0 ? bet.players : [...bet.players].reverse(), c = Math.abs(cents);
+  return `${l.name} owes ${w.name} $${Math.floor(c / 100).toLocaleString("en-CA")}.${two(c % 100)} ${bet.currency}`;
+}
+function doing(p, now) {
+  if (!p.joined) return "Hasn't joined yet";
+  if (!p.sharing) return "Stopped sharing";
+  if (!p.seen || now - p.seen > OFFLINE) return `Offline since ${moment(p.seen)}`;
+  if (p.counting) return "Counting now";
+  return { running: "Recording, but on something else", away: "Away from the computer", paused: "Recording is paused",
+           protected: "Paused for an exam, call or private page" }[p.status] || "Not recording";
+}
+function told(n) {
+  const who = bet.players.find(p => p.id === n.player).name, d = n.detail;
+  return { gap: () => `${who} was offline from ${moment(d.from)} to ${moment(d.to)}`,
+    less: () => `${who}'s time on ${dayName(d.day)} went down from ${dur(d.before)} to ${dur(d.after)}: history was deleted or counted differently`,
+    more: () => `${who} gained ${dur(d.seconds)} within ${dur(d.passed)}: history was counted differently, or it was recorded while offline`,
+    joined: () => `${who} joined`, resumed: () => `${who} is sharing again`, stopped: () => `${who} stopped sharing`,
+    choices: () => `${who} changed what counts as what in taskrec` }[n.kind]?.() ?? `${who}: ${n.kind}`;
+}
+
+function build() {
+  for (const p of bet.players) {
+    const c = el("div", "", "card");
+    c.append(el("h2", p.name), el("p", "", "time"), el("p", "", "muted"), el("p", COUNTED[p.counts] || "", "muted"));
+    $("#players").append(c);
+  }
+  for (const t of ["Day", bet.players[0].name, bet.players[1].name, "Difference", "Result"]) $("thead tr").append(el("th", t));
+  for (let d = 0; d < bet.days; d++) {
+    const r = el("tr", "");
+    for (let i = 0; i < 5; i++) r.append(el("td", ""));
+    $("tbody").append(r);
+  }
+  $("#board").hidden = false;
+}
+
+function draw() {
+  if (!bet) return;
+  const now = bet.now + (performance.now() - got) / 1000, end = bet.starts + bet.days * DAY;
+  const n = Math.floor((now - bet.starts) / DAY), day = n >= 0 && n < bet.days ? n : null;
+  // Whoever is counting goes on counting on screen until their next report.
+  const extra = p => day !== null && p.counting && p.sharing && now - p.seen <= OFFLINE
+    ? Math.max(0, Math.floor(now - Math.max(p.seen, bet.starts + day * DAY))) : 0;
+  const secs = (p, d) => (p.days[d] || 0) + (d === day ? extra(p) : 0);
+  const [a, b] = bet.players;
+  const cents = Array.from({ length: bet.days }, (_, d) => settle(secs(a, d), secs(b, d)));
+  const left = bet.starts - now;
+  put($("#head"), left > 0 ? `Starts ${moment(bet.starts)}, in ${left >= 60 ? dur(left) : "under a minute"}.`
+    : now >= end ? "The bet is over. These are the final totals." : `Day ${day + 1} of ${bet.days}`);
+  bet.players.forEach((p, i) => {
+    const c = $("#players").children[i], sum = Object.values(p.days).reduce((x, y) => x + y, 0);
+    put(c.children[1], hms(day !== null ? secs(p, day) : left > 0 ? 0 : sum));
+    put(c.children[2], doing(p, now));
+    c.children[2].classList.toggle("on", c.children[2].textContent === "Counting now");
+  });
+  $("#today").hidden = day === null;
+  if (day !== null) {
+    const x = secs(a, day), y = secs(b, day), gap = Math.abs(x - y);
+    put($("#today .money"), debt(cents[day]));
+    put($("#today .muted"), (gap ? `${(x > y ? a : b).name} is ${hms(gap)} ahead. ` : "It's level. ")
+      + (cents[day] ? "" : `Within ${dur(bet.free_seconds)} costs nothing. `) + "Settled at midnight.");
+  }
+  put($("#pot .money"), debt(cents.reduce((x, y) => x + y, 0)));
+  put($("#pot .muted"), "All days added up" + (day !== null ? ", with today as it stands." : "."));
+  [...$("tbody").children].forEach((r, d) => {
+    const begun = now >= bet.starts + d * DAY, x = secs(a, d), y = secs(b, d);
+    r.className = begun ? "" : "later";
+    [dayName(d), ...(begun ? [dur(x), dur(y), dur(Math.abs(x - y)), debt(cents[d]) + (d === day ? " so far" : "")]
+      : ["–", "–", "–", ""])].forEach((t, i) => put(r.children[i], t));
+  });
+  const key = JSON.stringify(bet.notes);
+  if (key !== noted) {
+    noted = key;
+    $("ul").replaceChildren(...(bet.notes.length ? bet.notes : [null]).map(n => {
+      const li = el("li", "");
+      if (n) li.append(el("span", moment(n.at), "muted"), el("span", told(n))); else li.append(el("span", "Nothing yet.", "muted"));
+      return li;
+    }));
+  }
+}
+
+async function load() {
+  const code = decodeURIComponent(location.hash.slice(1));
+  if (!code) { put($("#head"), "Open this page with the full link you were sent."); return; }
+  try {
+    const r = await fetch(API, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
+                                 body: JSON.stringify({ code }), signal: AbortSignal.timeout(9000) });
+    if (!r.ok) {
+      const wrong = (await r.text()).includes("unknown code");
+      if (wrong && !bet) put($("#head"), "This link isn't complete. Copy all of it and try again.");
+      throw new Error(wrong ? "" : r.status);
+    }
+    const first = !bet;
+    bet = await r.json();
+    got = performance.now();
+    if (first) build();
+    put($("#error"), "");
+    draw();
+  } catch (e) {
+    if (e.message !== "") put($("#error"), "Can't reach the scoreboard right now. Trying again…");
+  }
+}
+load();
+setInterval(() => { if (!document.hidden) load(); }, EVERY);
+setInterval(draw, 1000);
+addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+addEventListener("hashchange", () => location.reload());
+</script>
+</body>
+</html>
