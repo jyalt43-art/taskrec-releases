@@ -65,7 +65,11 @@
   .did label { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
   .did input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: #fff; }
   .did input[type=time] { font: inherit; font-size: 16px; color: #fff; background: var(--chip); border: 0; border-radius: 10px; padding: 5px 10px; }
-  .did label[hidden] { display: none; }
+  .did label[hidden], .sure[hidden] { display: none; }
+  .sure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+  .sure button { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; }
+  .sure button:first-of-type { background: #fff; color: #000; font-weight: 600; }
+  .did input:disabled { opacity: 1; }
   .did .muted { margin-left: auto; }
   #more { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; margin-top: 10px; }
   #board { display: contents; }
@@ -87,7 +91,7 @@
   <header><h1>Bet</h1><p id="head" class="muted">Loading…</p><p id="error" role="status"></p></header>
   <div id="board" hidden>
     <section class="two" id="players"></section>
-    <section class="card" id="workouts" hidden><h2></h2><p class="muted">Check one when you're done. It counts once a day, and the time ends when you check it unless you change the end.</p></section>
+    <section class="card" id="workouts" hidden><h2></h2><p class="muted">Check one when it's done. The time ends when you check it, unless you change the end. Each counts once a day and can't be undone.</p></section>
     <section class="card" id="chart">
       <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
       <div class="picks"><label id="style"><svg id="kind" viewBox="0 0 18 18" aria-hidden="true"><path/></svg><select aria-label="Chart style"></select><svg id="open" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 7l4 4 4-4"/></svg></label><div id="units" role="group" aria-label="Show"></div></div>
@@ -118,15 +122,9 @@ const EVERY = 3000, OFFLINE = 90, DAY = 86400;
 const COUNTED = { education: "Education time in taskrec, such as Physics and Biology", roblox: "Time in the Roblox game" };
 const $ = s => document.querySelector(s);
 let bet = null, got = 0, noted = "";
-// Checking off a workout needs a code of its own, which the link for viewing doesn't have. It comes
-// once in a private link, stays in this browser, and is taken out of the address so it isn't passed on.
-const WORKOUTS = { workout: ["Workout", 3600], cardio: ["Cardio", 1800] };
-let own = "";
-try {
-  const [view, add] = location.hash.split("&add=");
-  if (add) { localStorage.betAdd = add; history.replaceState(null, "", view); }
-  own = localStorage.betAdd || "";
-} catch { /* private window: viewing only */ }
+const WORKOUTS = { workout: ["Workout", 3600, "1 hour"], cardio: ["Cardio", 1800, "30 minutes"] };
+// Links given out earlier had a code of their own after &add=, which isn't needed any more.
+if (location.hash.includes("&add=")) history.replaceState(null, "", location.hash.split("&add=")[0]);
 
 function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
 function put(e, text) { if (e.textContent !== text) e.textContent = text; }
@@ -218,25 +216,32 @@ function build() {
 const ticks = {};
 function buildWorkouts() {
   const p = bet.players.find(p => p.counts === "education");
-  if (!own || !p) return;
+  if (!p) return;
   put($("#workouts h2"), `${p.name}'s workouts today`);
   for (const k in WORKOUTS) {
-    const row = el("div", "", "did"), name = el("label", ""), box = el("input", ""), when = el("label", "Ended at", "end"), time = el("input", ""), said = el("span", "", "muted");
+    const row = el("div", "", "did"), name = el("label", ""), box = el("input", ""), when = el("label", "Ended at", "end"), time = el("input", ""), said = el("span", "", "muted"),
+      sure = el("div", "", "sure"), yes = el("button", "Add"), no = el("button", "Cancel");
     box.type = "checkbox"; time.type = "time";
-    name.append(box, el("span", `${WORKOUTS[k][0]} (${dur(WORKOUTS[k][1]).replace("1h 00m", "1 hour").replace("30m", "30 minutes")})`));
+    name.append(box, el("span", `${WORKOUTS[k][0]} (${WORKOUTS[k][2]})`));
     when.append(time);
-    row.append(name, when, said);
+    yes.type = no.type = "button";
+    sure.append(el("span", `Add ${WORKOUTS[k][2]}? This can't be undone.`), yes, no);
+    sure.hidden = true;
+    row.append(name, when, said, sure);
     time.oninput = () => { ticks[k].typed = !!time.value; };
-    box.onchange = () => check(k, box.checked);
-    ticks[k] = { box, time, when, said, typed: false, busy: false };
+    box.onchange = () => { sure.hidden = !box.checked; put($("#workouts > p:last-child"), ""); if (box.checked) yes.focus(); };
+    no.onclick = () => { box.checked = false; sure.hidden = true; box.focus(); };
+    yes.onclick = () => add(k);
+    ticks[k] = { box, time, when, said, sure, typed: false, busy: false };
     $("#workouts").append(row);
   }
   $("#workouts").append(el("p", "", "muted"));
   $("#workouts").hidden = false;
 }
-async function check(k, on) {
-  const x = ticks[k], body = { code: own, what: k, off: !on };
-  if (on && x.typed) {
+async function add(k) {
+  const x = ticks[k], body = { code: decodeURIComponent(location.hash.slice(1)), what: k };
+  x.sure.hidden = true;
+  if (x.typed) {
     const [h, m] = x.time.value.split(":"), t = new Date((bet.now + (performance.now() - got) / 1000) * 1000);
     const now = t / 1000;
     t.setHours(h, m, 0, 0);
@@ -249,12 +254,12 @@ async function check(k, on) {
     const r = await ask("bet_workout", body);
     if (!r.ok) {
       const why = (await r.json()).message;
-      wrong = { "unknown code": "This browser's private link isn't right. Open it again.", "only today": "Only today's workouts can be added.",
+      wrong = { "only today": "Only today's workouts can be added.",
         "overlaps": "That's at the same time as the other one. Change the end time.", "already added": "It's added already.",
         "too many changes today": "That's too many changes for one day.", "not during the bet": "The bet isn't running." }[why] || "That didn't work. Try again.";
     } else { bet = await r.json(); got = performance.now(); x.typed = false; }
   } catch { wrong = "Can't reach the scoreboard. Try again."; }
-  x.busy = x.box.disabled = false;
+  x.busy = false;
   put($("#workouts > p:last-child"), wrong);
   draw();
 }
@@ -265,7 +270,9 @@ function drawWorkouts(day) {
   for (const k in ticks) {
     const x = ticks[k], w = mine.find(w => w[2] === k), clock = t => show(t, { hour: "2-digit", minute: "2-digit" });
     if (x.busy) continue;
-    x.box.checked = !!w;
+    if (w) x.sure.hidden = true;
+    x.box.checked = !!w || !x.sure.hidden;
+    x.box.disabled = !!w;
     x.when.hidden = !!w;
     put(x.said, w ? `${clock(w[0])} to ${clock(w[1])}` : "");
     if (!x.typed && document.activeElement !== x.time) x.time.value = clock(bet.now + (performance.now() - got) / 1000);
