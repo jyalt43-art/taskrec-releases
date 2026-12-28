@@ -9,7 +9,7 @@
 <!-- Shows a taskrec bet live. The view-only code is the part of the link after #, which browsers
      never send to the web host. Without it there is nothing here. The key below is a public one. -->
 <style>
-  :root { color-scheme: dark; --muted: #a6a6a6; --line: #3a3a3a; --row: #242424; --up: #2dd36f; --down: #e5383b; }
+  :root { color-scheme: dark; --muted: #a6a6a6; --line: #2c2c2c; --row: #1f1f1f; --chip: #262626; --up: #2dd36f; --down: #e5383b; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; color: #fff; background: #000; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 960px; margin: 0 auto; padding: 28px 16px 48px; display: grid; gap: 14px; }
@@ -17,7 +17,7 @@
   h1 { font-size: 26px; font-weight: 600; }
   h2 { font-size: 17px; font-weight: 600; }
   .muted { color: var(--muted); font-size: 14px; }
-  .card { border: 1px solid var(--line); border-radius: 4px; padding: 18px; min-width: 0; }
+  .card { border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .time { font-size: clamp(34px, 9vw, 62px); font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .money { font-size: 21px; font-weight: 600; margin: 6px 0 2px; }
@@ -25,7 +25,7 @@
   .live .muted { color: #4a4a4a; }
   .live .on { color: #000; font-weight: 600; }
   button { font: inherit; color: inherit; background: none; cursor: pointer; }
-  button:focus-visible, canvas:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  button:focus-visible, select:focus-visible, canvas:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   .side { text-align: left; display: flex; flex-direction: column; }
   .side span { display: block; }
   .side .name { font-size: 17px; font-weight: 600; }
@@ -35,18 +35,24 @@
   .side .view { order: 3; margin-top: auto; padding-top: 8px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
   .side[aria-pressed=true] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
   .side[aria-pressed=true] .view { text-decoration: none; font-weight: 600; }
-  .picks { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; }
-  .picks div { display: flex; }
-  .picks button { border: 1px solid var(--line); padding: 6px 12px; font-size: 14px; margin-left: -1px; }
-  .picks button[aria-pressed=true] { background: #fff; color: #000; }
+  .picks { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; align-items: center; }
+  .picks div { display: flex; flex-wrap: wrap; gap: 4px; }
+  .picks button { border: 0; border-radius: 10px; padding: 7px 14px; font-size: 14px; color: var(--muted); }
+  .picks button:hover { color: #fff; }
+  .picks button[aria-pressed=true] { background: var(--chip); color: #fff; font-weight: 600; }
+  #style { position: relative; display: flex; align-items: center; border-radius: 10px; background: var(--chip); }
+  #style svg { position: absolute; width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  #kind { left: 12px; } #open { right: 10px; }
+  select { font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: none; border: 0; border-radius: 10px; padding: 7px 36px 7px 40px; appearance: none; cursor: pointer; }
+  option { color: #fff; background: #1a1a1a; }
   .worth { font-size: clamp(28px, 7vw, 44px); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
   .worth i { font-style: normal; font-size: .7em; }
   .worth.up i { color: var(--up); } .worth.down i { color: var(--down); }
-  #roll { overflow-x: auto; overflow-y: hidden; }
+  #roll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
   #roll:focus-within { outline: none; }
   #wide { min-width: 100%; }
   canvas { display: block; position: sticky; left: 0; width: 100%; height: 380px; }
-  #latest { border: 1px solid var(--line); padding: 4px 10px; font-size: 14px; margin-top: 8px; }
+  #latest { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; margin-top: 8px; }
   #read { min-height: 42px; margin-top: 8px; font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid var(--row); vertical-align: top; }
@@ -55,12 +61,12 @@
   #log td:nth-child(1) { width: 92px; color: var(--muted); white-space: nowrap; }
   #log td:nth-child(2) { width: 84px; }
   #log td:nth-child(3) span { color: var(--muted); }
-  #more { border: 1px solid var(--line); padding: 6px 12px; font-size: 14px; margin-top: 10px; }
+  #more { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; margin-top: 10px; }
   #board { display: contents; }
   #error:empty, [hidden], #board[hidden] { display: none; }
   @media (max-width: 560px) {
     .card { padding: 14px; }
-    .picks button { padding: 6px 9px; }
+    .picks button { padding: 7px 11px; }
     canvas { height: 320px; }
     .money { font-size: 17px; }
     .two { gap: 10px; }
@@ -77,9 +83,9 @@
     <section class="two" id="players"></section>
     <section class="card" id="chart">
       <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
-      <div class="picks"><div id="ranges" role="group" aria-label="How far back"></div><div id="units" role="group" aria-label="Show"></div></div>
+      <div class="picks"><label id="style"><svg id="kind" viewBox="0 0 18 18" aria-hidden="true"><path/></svg><select aria-label="Chart style"></select><svg id="open" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 7l4 4 4-4"/></svg></label><div id="units" role="group" aria-label="Show"></div></div>
       <div id="roll"><div id="wide"><canvas tabindex="0" role="img"></canvas></div></div>
-      <button type="button" id="latest" hidden>Back to now</button>
+      <div class="picks"><div id="ranges" role="group" aria-label="How far back"></div><button type="button" id="latest" hidden>Back to now</button></div>
       <p class="muted" id="read"></p>
     </section>
     <section class="two">
@@ -170,6 +176,8 @@ function build() {
       b.type = "button"; b.dataset.k = k; b.onclick = () => pick(what, k);
       $(box).append(b);
     }
+  for (const k in STYLES) { const o = el("option", STYLES[k].name); o.value = k; $("select").append(o); }
+  $("select").onchange = e => { view.style = e.target.value; keep(); draw(); };      // stays where it's scrolled to
   canvas.onpointermove = canvas.onpointerdown = e => { point(e.offsetX); };
   roll.onscroll = () => { if (performance.now() - moved > 80) follow = roll.scrollLeft >= roll.scrollWidth - roll.clientWidth - 4; draw(); };
   $("#latest").onclick = () => { follow = true; draw(); };
@@ -192,19 +200,26 @@ const RANGES = { hour: { name: "1 hour", secs: 3600 }, half: { name: "12 hours",
                  day: { name: "1 day", secs: DAY }, total: { name: "Total", secs: Infinity } };
 const UNITS = { money: { name: "Money", least: 500, steps: [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000] },
                 time: { name: "Time ahead", least: 600, steps: [60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800] } };
+// Bars and candles show each minute's start, high, low and end. The others go through each minute's end.
+const STYLES = { candles: { name: "Candles", icon: "M5 2v14M3 5h4v7H3zM13 2v14M11 7h4v6h-4z" }, hollow: { name: "Hollow candles", icon: "M5 2v3M5 12v4M3 5h4v7H3zM13 2v5M13 13v3M11 7h4v6h-4z" },
+                 bars: { name: "Bars", icon: "M5 3v12M2 6h3M5 12h3M13 3v12M10 11h3M13 5h3" }, line: { name: "Line", icon: "M2 13l4-6 4 3 6-7" },
+                 area: { name: "Area", icon: "M2 11l4-6 4 3 6-5M2 15h.01M6 15h.01M10 15h.01M14 15h.01" }, mountain: { name: "Mountain", icon: "M2 11l4-6 4 3 6-5v13H2z" },
+                 steps: { name: "Steps", icon: "M2 14h4V9h5V4h5" } };
 const SIZE = 60, SLOT = { hour: 0, half: 3, day: 2, total: 1 };     // every candle is one minute; its least width in pixels
 const TICKS = [15, 30, 60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800];
 const canvas = $("canvas"), roll = $("#roll"), points = new Map();
 let follow = true, moved = 0;                 // stay at the newest candle, until scrolled back
 let asked = 0, candles = [], hover = null, plot = null;
 const kept = (() => { try { return JSON.parse(localStorage.bet || "{}"); } catch { return {}; } })();
-const view = { side: kept.side, who: kept.who, range: RANGES[kept.range] ? kept.range : "total", unit: UNITS[kept.unit] ? kept.unit : "money" };
+const view = { side: kept.side, who: kept.who, range: RANGES[kept.range] ? kept.range : "total", unit: UNITS[kept.unit] ? kept.unit : "money",
+               style: STYLES[kept.style] ? kept.style : "candles" };
 
 function pick(what, value) {
   view[what] = value; hover = null; follow = true;
-  try { localStorage.bet = JSON.stringify(view); } catch { /* private window: not remembered */ }
+  keep();
   draw();
 }
+function keep() { try { localStorage.bet = JSON.stringify(view); } catch { /* private window: not remembered */ } }
 const cash = c => `$${Math.floor(Math.abs(c) / 100).toLocaleString("en-CA")}.${two(Math.round(Math.abs(c)) % 100)}`;
 const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" ? cash(v) : hms(Math.abs(v)));
 
@@ -254,6 +269,8 @@ function drawChart(now, secs) {
     : (last > 0 ? `${me.name} is ahead, all days together.` : last < 0 ? `${me.name} is behind, all days together.` : "It's level."));
   for (const [box, k] of [["#ranges", view.range], ["#units", view.unit]])
     for (const x of $(box).children) x.setAttribute("aria-pressed", x.dataset.k === k);
+  if ($("select").value !== view.style) $("select").value = view.style;
+  $("#kind path").setAttribute("d", STYLES[view.style].icon);
   bet.players.forEach((p, i) => {
     const c = $("#players").children[i];
     c.setAttribute("aria-pressed", p === me);
@@ -272,8 +289,8 @@ function drawChart(now, secs) {
   canvas.style.width = `${w}px`;
   if (follow && roll.scrollLeft < long - w - 1) { moved = performance.now(); roll.scrollLeft = long - w; }
   $("#latest").hidden = follow || long <= w;
-  const skip = Math.min(Math.floor(Math.max(0, roll.scrollLeft) / slot), Math.max(0, all - 1)), from = first + skip * size;
-  const until = Math.min(till, from + Math.floor(W / slot + .001) * size);
+  const skip = Math.min(Math.floor(Math.max(0, roll.scrollLeft) / slot), Math.max(0, all - 1)), from = first + skip * size, off = Math.max(0, roll.scrollLeft) - skip * slot;
+  const until = Math.min(till, from + Math.ceil((W + off) / slot - .001) * size);
   const corners = [...L[a.id], ...L[b.id]].flat().map(q => q[0]).filter(t => t > from && t < until).sort((x, y) => x - y);
   candles = [];
   for (let t = from, k = 0; t < until; t += size) {
@@ -292,45 +309,94 @@ function drawChart(now, secs) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
   g.font = "12px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  const each = ["candles", "hollow", "bars"].includes(view.style);
   let hi = Math.max(0, ...candles.map(c => c.high)), lo = Math.min(0, ...candles.map(c => c.low));
   const more = Math.max(0, u.least - (hi - lo)) / 2, pad = Math.max(hi - lo, u.least) * .1;
   hi += more + pad; lo -= more + pad;
   const bottom = 24, H = h - bottom, slots = W / slot;
-  const X = t => (t - from) / size * slot, Y = v => (hi - v) / (hi - lo) * H;
+  const X = t => (t - from) / size * slot - off, Y = v => (hi - v) / (hi - lo) * H;
   const css = getComputedStyle(document.documentElement), up = css.getPropertyValue("--up").trim(), down = css.getPropertyValue("--down").trim();
-  plot = { slot, W };
+  plot = { slot, off };
 
   // Above the line is earning, below it is losing
-  g.globalAlpha = .07;
-  g.fillStyle = up; g.fillRect(0, 0, W, Y(0));
-  g.fillStyle = down; g.fillRect(0, Y(0), W, H - Y(0));
-  g.globalAlpha = 1;
+  const zero = Y(0), fade = (color, y0, a0, y1, a1) => {
+    const f = g.createLinearGradient(0, y0, 0, y1), hex = x => Math.round(x * 255).toString(16).padStart(2, "0");
+    f.addColorStop(0, color + hex(a0)); f.addColorStop(1, color + hex(a1));
+    return f;
+  };
+  if (each) {
+    g.fillStyle = fade(up, 0, .12, zero, 0); g.fillRect(0, 0, W, zero);
+    g.fillStyle = fade(down, H, .12, zero, 0); g.fillRect(0, zero, W, H - zero);
+  }
   const step = u.steps.find(s => (hi - lo) / s <= 7) || Math.ceil((hi - lo) / 7 / u.steps.at(-1)) * u.steps.at(-1);
   const axis = v => (v > 0 ? "+" : v < 0 ? "−" : "") + (view.unit === "money" ? `$${Math.abs(v / 100).toLocaleString("en-CA")}` : `${Math.floor(Math.abs(v) / 3600)}:${two(Math.floor(Math.abs(v) / 60) % 60)}`);
   g.textBaseline = "middle"; g.textAlign = "left";
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const y = Math.round(Y(v)) + .5;
-    if (v) { g.strokeStyle = "#242424"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    if (v) { g.strokeStyle = "#1c1c1c"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
     if (Math.abs(Y(v) - Math.max(10, Math.min(H - 10, Y(last)))) > 16 && y > 6 && y < H - 6) { g.fillStyle = "#a6a6a6"; g.fillText(axis(v), W + 8, y); }
   }
   const every = TICKS.find(s => slots * size / s <= Math.max(2, W / 84)) || TICKS.at(-1);
   g.textAlign = "center"; g.fillStyle = "#a6a6a6";
   for (let t = bet.starts + Math.ceil((from - bet.starts) / every) * every; X(t) < W; t += every) {
+    if (X(t) < 0) continue;
     const midnight = (t - bet.starts) % DAY === 0;
     const text = midnight ? show(t, { weekday: "short" }) + (every < DAY ? " 00:00" : "")
       : show(t, { hour: "2-digit", minute: "2-digit", ...(every < 60 ? { second: "2-digit" } : {}) });
     const half = g.measureText(text).width / 2;
     if (X(t) + half < W + 20) g.fillText(text, Math.max(half, X(t)), H + 14);
+    g.fillStyle = "#242424"; g.fillRect(Math.round(X(t)), 0, 1, H); g.fillStyle = "#a6a6a6";
   }
 
-  for (const c of candles) {
+  g.setLineDash([1, 5]); g.lineCap = "round"; g.strokeStyle = "#d0d0d0"; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(0, zero); g.lineTo(W, zero); g.stroke();
+  g.setLineDash([]); g.lineCap = "butt"; g.lineWidth = 1;
+  const hue = v => v > 0 ? up : v < 0 ? down : "#d0d0d0";
+  g.save(); g.beginPath(); g.rect(0, 0, W + (each ? 0 : 14), H); g.clip();
+  if (each) for (const c of candles) {
     const x = X(c.from) + slot / 2, wide = Math.max(1, Math.min(14, slot * .68));
-    g.fillStyle = c.close > c.open ? up : c.close < c.open ? down : "#a6a6a6";
-    const top = Y(Math.max(c.open, c.close)), low = Y(Math.min(c.open, c.close));
-    if (c.high > c.low) g.fillRect(x - .5, Y(c.high), 1, Math.max(1, Y(c.low) - Y(c.high)));
-    g.fillRect(x - wide / 2, low - top < 2 ? (top + low) / 2 - 1 : top, wide, Math.max(2, low - top));
+    g.fillStyle = g.strokeStyle = hue(c.close - c.open);
+    const top = Y(Math.max(c.open, c.close)), low = Y(Math.min(c.open, c.close)), stick = (y0, y1) => { if (y1 > y0) g.fillRect(x - .5, y0, 1, y1 - y0); };
+    if (view.style === "bars") {
+      stick(Y(c.high), Math.max(Y(c.low), Y(c.high) + 1));
+      const t = Math.min(2, Math.max(1, slot / 5));
+      g.fillRect(x - wide / 2, Y(c.open) - t / 2, wide / 2, t); g.fillRect(x, Y(c.close) - t / 2, wide / 2, t);
+    } else if (view.style === "hollow" && c.close > c.open && wide >= 4 && low - top >= 3) {      // a gain is an outline
+      stick(Y(c.high), top); stick(low, Y(c.low));
+      g.strokeRect(x - wide / 2 + .5, top + .5, wide - 1, low - top - 1);
+    } else {
+      stick(Y(c.high), Y(c.low));
+      g.beginPath(); g.roundRect(x - wide / 2, low - top < 2 ? (top + low) / 2 - 1 : top, wide, Math.max(2, low - top), wide >= 6 ? 1.5 : 0); g.fill();
+    }
+  } else if (candles.length) {
+    const path = new Path2D(), x0 = X(candles[0].from), x1 = X(candles.at(-1).to);
+    path.moveTo(x0, Y(candles[0].open));
+    let y = Y(candles[0].open);
+    for (const c of candles) { if (view.style === "steps") path.lineTo(X(c.to), y); path.lineTo(X(c.to), y = Y(c.close)); }
+    const filled = to => { const f = new Path2D(path); f.lineTo(x1, to); f.lineTo(x0, to); f.closePath(); return f; };
+    const within = (y0, y1, paint) => { g.save(); g.beginPath(); g.rect(0, y0, W, y1 - y0); g.clip(); paint(); g.restore(); };
+    const peak = Y(Math.max(...candles.map(c => c.high))), floor = Y(Math.min(...candles.map(c => c.low)));
+    g.lineWidth = 2; g.lineJoin = g.lineCap = "round";
+    if (view.style === "mountain") {          // one color, for how it stands now, down to the floor
+      const color = hue(candles.at(-1).close);
+      g.fillStyle = fade(color, peak, .6, H, .08); g.fill(filled(H));
+      g.strokeStyle = color; g.stroke(path);
+    } else {                                  // green above the line, red below it, gray on it
+      if (view.style === "area") {
+        within(0, zero, () => { g.fillStyle = fade(up, Math.min(peak, zero - 1), .5, zero, .03); g.fill(filled(zero)); });
+        within(zero, H, () => { g.fillStyle = fade(down, Math.max(floor, zero + 1), .5, zero, .03); g.fill(filled(zero)); });
+      }
+      for (const [y0, y1, color] of [[0, zero - 1, up], [zero - 1, zero + 1, "#d0d0d0"], [zero + 1, H, down]])
+        within(y0, y1, () => { g.strokeStyle = color; g.stroke(path); });
+    }
+    g.lineWidth = 1; g.lineJoin = "miter"; g.lineCap = "butt";
+    if (until >= till && x1 <= W + 1) {       // the newest value
+      const y = Y(last);
+      g.fillStyle = hue(last); g.globalAlpha = .25; g.beginPath(); g.arc(x1, y, 9, 0, 7); g.fill();
+      g.globalAlpha = 1; g.beginPath(); g.arc(x1, y, 4.5, 0, 7); g.fill();
+    }
   }
-  g.fillStyle = "#fff"; g.fillRect(0, Math.round(Y(0)), W, 1);
+  g.restore();
   g.textAlign = "left"; g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
   const label = view.unit === "money" ? "Nobody owes" : "Level", clear = candles.length * slot < W - 100;
   g.textAlign = clear ? "right" : "left";
@@ -339,25 +405,27 @@ function drawChart(now, secs) {
   g.lineWidth = 1; g.textBaseline = "middle"; g.textAlign = "left";
   if (candles.length) {
     const y = Math.max(10, Math.min(H - 10, Y(last)));      // at the edge while it's out of sight
-    g.setLineDash([2, 3]); g.strokeStyle = "#a6a6a6"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
-    g.fillStyle = "#fff"; g.fillRect(W, y - 10, right, 20);
-    g.fillStyle = "#000"; g.fillText(signed(last), W + 6, y + .5);
+    if (each) { g.setLineDash([2, 3]); g.strokeStyle = "#6a6a6a"; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = "#fff"; g.beginPath(); g.roundRect(W + 5, y - 10, right - 5, 20, 6); g.fill();
+    g.fillStyle = "#000"; g.fillText(signed(last), W + 10, y + .5);
   } else {
     g.fillStyle = "#a6a6a6"; g.textAlign = "center"; g.fillText(`The chart starts ${moment(bet.starts)}.`, W / 2, Y(0) - 28);
   }
 
   const c = candles.find(x => x.from === hover);
   if (c) {
-    const x = Math.round(X(c.from) + slot / 2) + .5;
-    g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    const x = Math.round(each ? X(c.from) + slot / 2 : X(c.to)) + .5;
+    g.strokeStyle = "#8a8a8a"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    if (!each) { g.fillStyle = "#000"; g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(x, Y(c.close), 4.5, 0, 7); g.fill(); g.stroke(); g.lineWidth = 1; }
   }
   const clock = t => show(t, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   put($("#read"), c ? `${show(c.from, { weekday: "short" })} ${clock(c.from)} to ${clock(c.to)}. Start ${signed(c.open)}, high ${signed(c.high)}, low ${signed(c.low)}, end ${signed(c.close)}.`
-    : candles.length ? `Each candle is one minute.${long > w ? " Scroll sideways to go back." : ""} Green is a gain for ${me.name}, red is a loss. Point at a candle for its numbers.` : "");
+    : candles.length ? `${each ? `Each ${view.style === "bars" ? "bar" : "candle"} is one minute. Green is a gain for ${me.name}, red is a loss.`
+      : view.style === "mountain" ? `One point a minute. Green when ${me.name} is ahead now, red when behind.` : `One point a minute. Green is ahead for ${me.name}, red is behind.`}${long > w ? " Scroll sideways to go back." : ""} Point at the chart for a minute's numbers.` : "");
   canvas.setAttribute("aria-label", `Chart from ${me.name}'s side, ${RANGES[view.range].name}: now ${signed(last)}. The days are in the table below.`);
 }
 function point(x) {
-  const c = plot && candles[Math.max(0, Math.min(candles.length - 1, Math.floor(x / plot.slot)))];
+  const c = plot && candles[Math.max(0, Math.min(candles.length - 1, Math.floor((x + plot.off) / plot.slot)))];
   hover = c ? c.from : null;
   draw();
 }
