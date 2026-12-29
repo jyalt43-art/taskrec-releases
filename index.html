@@ -39,6 +39,8 @@
   .picks div { display: flex; flex-wrap: wrap; gap: 4px; }
   .picks button { border: 0; border-radius: 10px; padding: 7px 14px; font-size: 14px; color: var(--muted); }
   .picks button:hover { color: #fff; }
+  .picks button:disabled { color: #4a4a4a; }
+  .picks [hidden] { display: none; }
   .picks button[aria-pressed=true] { background: var(--chip); color: #fff; font-weight: 600; }
   #style { position: relative; display: flex; align-items: center; border-radius: 10px; background: var(--chip); }
   #style svg { position: absolute; width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -97,7 +99,7 @@
       <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
       <div class="picks"><label id="style"><svg id="kind" viewBox="0 0 18 18" aria-hidden="true"><path/></svg><select aria-label="Chart style"></select><svg id="open" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 7l4 4 4-4"/></svg></label><div id="units" role="group" aria-label="Show"></div></div>
       <div id="roll"><div id="wide"><canvas tabindex="0" role="img"></canvas></div></div>
-      <div class="picks"><div id="ranges" role="group" aria-label="How far back"></div><button type="button" id="latest" hidden>Back to now</button></div>
+      <div class="picks"><div id="ranges" role="group" aria-label="How far back"></div><div id="zoom" role="group" aria-label="Zoom"><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Zoom in">+</button></div><button type="button" id="latest" hidden>Back to now</button></div>
       <p class="muted" id="read"></p>
     </section>
     <section class="two">
@@ -223,6 +225,13 @@ function build() {
   $("select").onchange = e => { view.style = e.target.value; keep(); draw(); };      // stays where it's scrolled to
   canvas.onpointermove = canvas.onpointerdown = e => { point(e.offsetX); };
   roll.onscroll = () => { if (performance.now() - moved > 80) follow = roll.scrollLeft >= roll.scrollWidth - roll.clientWidth - 4; draw(); };
+  $("#zoom").firstChild.onclick = () => closer(1 / 2);
+  $("#zoom").lastChild.onclick = () => closer(2);
+  canvas.addEventListener("wheel", e => {     // a pinch on a trackpad comes as this too
+    if (!e.ctrlKey || view.range !== "total") return;
+    e.preventDefault();
+    closer(Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100), e.offsetX);
+  }, { passive: false });
   $("#latest").onclick = () => { follow = true; draw(); };
   canvas.onpointerleave = () => { hover = null; draw(); };
   canvas.onblur = () => { hover = null; draw(); };
@@ -315,9 +324,13 @@ const STYLES = { candles: { name: "Candles", icon: "M5 2v14M3 5h4v7H3zM13 2v14M1
                  bars: { name: "Bars", icon: "M5 3v12M2 6h3M5 12h3M13 3v12M10 11h3M13 5h3" }, line: { name: "Line", icon: "M2 13l4-6 4 3 6-7" },
                  area: { name: "Area", icon: "M2 11l4-6 4 3 6-5M2 15h.01M6 15h.01M10 15h.01M14 15h.01" }, mountain: { name: "Mountain", icon: "M2 11l4-6 4 3 6-5v13H2z" },
                  steps: { name: "Steps", icon: "M2 14h4V9h5V4h5" } };
-const SIZE = 60, SLOT = { hour: 0, half: 3, day: 2, total: 1 };     // every candle is one minute; its least width in pixels
+const SIZE = 60, SLOT = { hour: 0, half: 3, day: 2 };               // every candle is one minute; its least width in pixels
+// Total always shows the whole bet at once, so there a candle is as many minutes as fit, and zooming in gets down to one minute.
+const SIZES = [1, 2, 5, 10, 15, 30, 60, 120, 240].map(m => m * 60), CLOSEST = 8;
+const span = s => s < 3600 ? (s === 60 ? "one minute" : `${s / 60} minutes`) : s === 3600 ? "one hour" : `${s / 3600} hours`;
 const TICKS = [15, 30, 60, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800];
 const canvas = $("canvas"), roll = $("#roll"), points = new Map();
+let zoom = 1, hold = null;                    // how far Total is zoomed in, and the time to keep in place, [time, x]
 let follow = true, moved = 0;                 // stay at the newest candle, until scrolled back
 let asked = 0, candles = [], hover = null, plot = null;
 const kept = (() => { try { return JSON.parse(localStorage.bet || "{}"); } catch { return {}; } })();
@@ -326,7 +339,17 @@ const view = { side: kept.side, who: kept.who, range: RANGES[kept.range] ? kept.
 
 function pick(what, value) {
   view[what] = value; hover = null; follow = true;
+  if (what === "range") zoom = 1;
   keep();
+  draw();
+}
+function closer(by, x) {                      // x: what's there stays there
+  if (!plot || view.range !== "total") return;
+  const next = Math.max(1, Math.min(plot.most, zoom * by));
+  if (next === zoom) return;
+  if (x === undefined && follow && zoom > 1) hold = null;
+  else { x ??= plot.W / 2; hold = [plot.from + (x + plot.off) / plot.slot * plot.size, x]; follow = false; }
+  zoom = next; hover = null;
   draw();
 }
 function keep() { try { localStorage.bet = JSON.stringify(view); } catch { /* private window: not remembered */ } }
@@ -402,16 +425,22 @@ function drawChart(now, secs) {
 
   // One candle a minute. The chart is as long as the range needs and scrolls sideways; only the
   // candles in sight are worked out and drawn.
-  const size = SIZE, w = roll.clientWidth, right = 72, W = w - right;
+  const w = roll.clientWidth, right = 72, W = w - right, entire = view.range === "total";
   if (!w) return;
+  const least = ["candles", "hollow", "bars"].includes(view.style) ? 1.5 : 1, most = Math.max(1, CLOSEST * (till - bet.starts) / 60 / W);
+  if (zoom > most) zoom = most;
+  const size = entire ? SIZES.find(s => W * zoom / Math.max(1, Math.ceil((till - bet.starts) / s)) >= least) || SIZES.at(-1) : SIZE;
   const back = Math.max(bet.starts, till - RANGES[view.range].secs);
   const first = bet.starts + Math.floor((back - bet.starts) / size) * size, all = Math.max(0, Math.ceil((till - first) / size));
-  const slot = Math.max(SLOT[view.range], W / (view.range === "hour" ? 61 : Math.max(all, 61)));
-  const long = Math.max(w, Math.ceil(all * slot) + right);
+  const slot = entire ? W * zoom / Math.max(all, 1) : Math.max(SLOT[view.range], W / (view.range === "hour" ? 61 : Math.max(all, 61)));
+  const long = Math.max(w, Math.round(all * slot) + right);
   if ($("#wide").offsetWidth !== long) { moved = performance.now(); $("#wide").style.width = `${long}px`; }
   canvas.style.width = `${w}px`;
+  if (hold) { moved = performance.now(); roll.scrollLeft = (hold[0] - first) / size * slot - hold[1]; hold = null; follow = roll.scrollLeft >= long - w - 4; }
   if (follow && roll.scrollLeft < long - w - 1) { moved = performance.now(); roll.scrollLeft = long - w; }
   $("#latest").hidden = follow || long <= w;
+  $("#zoom").hidden = !entire;
+  $("#zoom").firstChild.disabled = zoom <= 1; $("#zoom").lastChild.disabled = zoom >= most;
   const skip = Math.min(Math.floor(Math.max(0, roll.scrollLeft) / slot), Math.max(0, all - 1)), from = first + skip * size, off = Math.max(0, roll.scrollLeft) - skip * slot;
   const until = Math.min(till, from + Math.ceil((W + off) / slot - .001) * size);
   const corners = [...L[a.id], ...L[b.id]].flat().map(q => q[0]).filter(t => t > from && t < until).sort((x, y) => x - y);
@@ -420,7 +449,8 @@ function drawChart(now, secs) {
     const to = Math.min(t + size, till), open = value(t), close = value(to);
     let high = Math.max(open, close), low = Math.min(open, close);
     const see = u => { const v = value(u); if (v > high) high = v; if (v < low) low = v; };
-    for (let i = 1; i < 6; i++) see(t + (to - t) * i / 6);
+    const looks = Math.max(6, size / 60);
+    for (let i = 1; i < looks; i++) see(t + (to - t) * i / looks);
     for (; k < corners.length && corners[k] < to; k++) see(corners[k]);
     candles.push({ from: t, to, open, close, high, low });
   }
@@ -439,7 +469,7 @@ function drawChart(now, secs) {
   const bottom = 24, H = h - bottom, slots = W / slot;
   const X = t => (t - from) / size * slot - off, Y = v => (hi - v) / (hi - lo) * H;
   const css = getComputedStyle(document.documentElement), up = css.getPropertyValue("--up").trim(), down = css.getPropertyValue("--down").trim();
-  plot = { slot, off };
+  plot = { slot, off, from, size, W, most };
 
   // Above the line is earning, below it is losing
   const zero = Y(0), fade = (color, y0, a0, y1, a1) => {
@@ -543,8 +573,8 @@ function drawChart(now, secs) {
   }
   const clock = t => show(t, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   put($("#read"), c ? `${show(c.from, { weekday: "short" })} ${clock(c.from)} to ${clock(c.to)}. Start ${signed(c.open)}, high ${signed(c.high)}, low ${signed(c.low)}, end ${signed(c.close)}.`
-    : candles.length ? `${each ? `Each ${view.style === "bars" ? "bar" : "candle"} is one minute. Green is a gain for ${me.name}, red is a loss.`
-      : view.style === "mountain" ? `One point a minute. Green when ${me.name} is ahead now, red when behind.` : `One point a minute. Green is ahead for ${me.name}, red is behind.`}${long > w ? " Scroll sideways to go back." : ""} Point at the chart for a minute's numbers.` : "");
+    : candles.length ? `${each ? `Each ${view.style === "bars" ? "bar" : "candle"} is ${span(size)}. Green is a gain for ${me.name}, red is a loss.`
+      : view.style === "mountain" ? `One point every ${span(size).replace("one ", "")}. Green when ${me.name} is ahead now, red when behind.` : `One point every ${span(size).replace("one ", "")}. Green is ahead for ${me.name}, red is behind.`}${long > w ? " Scroll sideways to go back." : ""}${entire && size > 60 ? " Zoom in for every minute." : ""} Point at the chart for the numbers.` : "");
   canvas.setAttribute("aria-label", `Chart from ${me.name}'s side, ${RANGES[view.range].name}: now ${signed(last)}. The days are in the table below.`);
 }
 function point(x) {
