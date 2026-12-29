@@ -69,6 +69,7 @@
   .sure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
   .sure button { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; }
   .sure button:first-of-type { background: #fff; color: #000; font-weight: 600; }
+  #wake p { margin-top: 6px; white-space: pre-line; }
   .did input:disabled { opacity: 1; }
   .did .muted { margin-left: auto; }
   #more { border: 0; border-radius: 10px; background: var(--chip); padding: 7px 14px; font-size: 14px; margin-top: 10px; }
@@ -103,6 +104,7 @@
       <div class="card" id="today"><h2>Today</h2><p class="money"></p><p class="muted"></p></div>
       <div class="card" id="pot"><h2>The pot</h2><p class="money"></p><p class="muted"></p></div>
     </section>
+    <section class="card" id="wake" hidden><h2>Wake-up deadline</h2><p></p><p></p></section>
     <section class="card" id="days"><h2>Day by day</h2><table><thead><tr></tr></thead><tbody></tbody></table></section>
     <section class="card" id="log"><h2>What happened</h2>
       <div class="picks"><div id="whose" role="group" aria-label="Whose log"></div></div>
@@ -140,6 +142,29 @@ function settle(a, b) {                       // cents player 1 gets from player
   const diff = a - b, gap = Math.abs(diff);
   if (gap <= bet.free_seconds) return 0;
   return Math.sign(diff) * Math.floor((gap * bet.rate_cents * 2 + 3600) / 7200);
+}
+/* The wake-up deadline, worked out on the server. Missing it costs the same whatever the hours. */
+const cad = c => `$${Math.floor(c / 100).toLocaleString("en-CA")}.${two(c % 100)} ${bet.currency}`;
+const missed = p => p.wake?.missed || [];
+const fined = (p, d, t = Infinity) => missed(p).reduce((sum, m) => sum + (m.day === d && m.at <= t ? m.cents : 0), 0);
+const fines = (d, t) => fined(bet.players[1], d, t) - fined(bet.players[0], d, t);
+function wakeLine(p) {
+  const w = p.wake, n = w.night;
+  if (!w.on) return "Starts with the first evening that taskrec sees the laptop being used.";
+  if (!n || n.state === "missed") return `The next one is set by the last use after ${moment(bet.starts + w.evening).slice(-5)}.`;
+  if (n.state === "up") return `Up in time: on the laptop from ${moment(n.up)}.`;
+  if (n.deadline >= bet.starts + bet.days * DAY) return "None after the last night of the bet.";
+  if (n.state === "trying") return `On since ${moment(n.up)}. Has to stay on until ${moment(n.until)}, with no break over ${w.break / 60} minutes.`;
+  return `Back on the laptop by ${moment(n.deadline)}, for at least ${w.hour / 60} minutes, or ${cad(w.cents)} goes to ${bet.players.find(q => q !== p).name}. Last used ${moment(n.last)}.`;
+}
+function drawWake() {
+  const p = bet.players.find(p => p.wake), [line, late] = $("#wake").querySelectorAll("p");
+  $("#wake").hidden = !p;
+  if (!p) return;
+  put(line, `${p.name}: ${wakeLine(p)}`);
+  late.hidden = !missed(p).length;
+  put(late, missed(p).map(m => `Missed the ${moment(m.at)} deadline: ${cad(m.cents)}. `
+    + (m.tried ? `On the laptop at ${moment(m.tried)}, but not for long enough.` : `Last used the laptop ${moment(m.last)}.`)).join("\n"));
 }
 function debt(cents) {
   if (!cents) return "Nobody owes anything";
@@ -347,7 +372,7 @@ function drawChart(now, secs) {
   // Clicks away and short pauses come along with the study they belong to.
   const clicks = (p, d, t) => { const l = L[p.id][d], all = l.at(-1)[1]; return all ? along(p, d) * at(l, t) / all : 0; };
   const extra = (p, d, t) => clicks(p, d, t) + within(awayRows(p), bet.starts + d * DAY, t) + gymBy(p, d, t);
-  const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t) + extra(a, d, t)), y = Math.floor(at(L[b.id][d], t) + extra(b, d, t)); return view.unit === "money" ? settle(x, y) : x - y; };
+  const one = (d, t) => { const x = Math.floor(at(L[a.id][d], t) + extra(a, d, t)), y = Math.floor(at(L[b.id][d], t) + extra(b, d, t)); return view.unit === "money" ? settle(x, y) + fines(d, t) : x - y; };
   const whole = [0];
   for (let d = 0; d < bet.days; d++) whole.push(whole[d] + one(d, bet.starts + (d + 1) * DAY));
   const value = t => {
@@ -537,7 +562,7 @@ function draw() {
     ? Math.max(0, Math.floor(now - Math.max(p.seen, bet.starts + day * DAY))) : 0;
   const secs = (p, d) => (p.days[d] || 0) + (d === day ? extra(p) : 0);
   const [a, b] = bet.players;
-  const cents = Array.from({ length: bet.days }, (_, d) => settle(secs(a, d), secs(b, d)));
+  const cents = Array.from({ length: bet.days }, (_, d) => settle(secs(a, d), secs(b, d)) + fines(d));
   const left = bet.starts - now;
   put($("#head"), left > 0 ? `Starts ${moment(bet.starts)}, in ${left >= 60 ? dur(left) : "under a minute"}.`
     : now >= end ? "The bet is over. These are the final totals." : `Day ${day + 1} of ${bet.days}`);
@@ -562,19 +587,20 @@ function draw() {
     c.children[2].classList.toggle("on", on);
   });
   drawWorkouts(day);
+  drawWake();
   $("#today").hidden = day === null;
   if (day !== null) {
     const x = secs(a, day), y = secs(b, day), gap = Math.abs(x - y);
     put($("#today .money"), debt(cents[day]));
     put($("#today .muted"), (gap ? `${(x > y ? a : b).name} is ${hms(gap)} ahead. ` : "It's level. ")
-      + (cents[day] ? "" : `Within ${dur(bet.free_seconds)} costs nothing. `) + "Settled at midnight.");
+      + (gap > bet.free_seconds ? "" : `Within ${dur(bet.free_seconds)} costs nothing. `) + "Settled at midnight.");
   }
   put($("#pot .money"), debt(cents.reduce((x, y) => x + y, 0)));
   put($("#pot .muted"), "All days added up" + (day !== null ? ", with today as it stands." : "."));
   [...$("#days tbody").children].forEach((r, d) => {
     const begun = now >= bet.starts + d * DAY, x = secs(a, d), y = secs(b, d);
     r.className = begun ? "" : "later";
-    [dayName(d), ...(begun ? [dur(x), dur(y), dur(Math.abs(x - y)), debt(cents[d]) + (d === day ? " so far" : "")]
+    [dayName(d), ...(begun ? [dur(x), dur(y), dur(Math.abs(x - y)), debt(cents[d]) + (d === day ? " so far" : "") + (fined(a, d) || fined(b, d) ? ", with the wake-up penalty" : "")]
       : ["–", "–", "–", ""])].forEach((t, i) => put(r.children[i], t));
   });
   drawChart(now, secs);
