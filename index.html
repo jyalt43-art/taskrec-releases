@@ -40,7 +40,7 @@
   .picks button { border: 0; border-radius: 10px; padding: 7px 14px; font-size: 14px; color: var(--muted); }
   .picks button:hover { color: #fff; }
   .picks button:disabled { color: #4a4a4a; }
-  .picks [hidden] { display: none; }
+  .picks[hidden], .picks [hidden] { display: none; }
   .picks button[aria-pressed=true] { background: var(--chip); color: #fff; font-weight: 600; }
   #style { position: relative; display: flex; align-items: center; border-radius: 10px; background: var(--chip); }
   #style svg { position: absolute; width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -94,7 +94,7 @@
   <header><h1>Bet</h1><p id="head" class="muted">Loading…</p><p id="error" role="status"></p></header>
   <div id="board" hidden>
     <section class="two" id="players"></section>
-    <section class="card" id="workouts" hidden><h2></h2><p class="muted">Check one when it's done. The time ends when you check it, unless you change the end. Each counts once a day and can't be undone.</p></section>
+    <section class="card" id="workouts" hidden><h2></h2><div class="picks"><div id="when" role="group" aria-label="Which day"></div></div><p class="muted"></p></section>
     <section class="card" id="chart">
       <h2></h2><p class="worth"><i></i> <span></span></p><p class="muted" id="means"></p>
       <div class="picks"><label id="style"><svg id="kind" viewBox="0 0 18 18" aria-hidden="true"><path/></svg><select aria-label="Chart style"></select><svg id="open" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 7l4 4 4-4"/></svg></label><div id="units" role="group" aria-label="Show"></div></div>
@@ -183,7 +183,7 @@ function doing(p, now) {
 }
 function told(n) {
   const who = bet.players.find(p => p.id === n.player).name, d = n.detail;
-  return { gap: () => `${who} was offline from ${moment(d.from)} to ${moment(d.to)}`,
+  return { gap: () => `${who} was offline from ${moment(d.from)} to ${moment(d.to)}${d.times ? `, except briefly ${d.times === 1 ? "once" : `${d.times} times`}` : ""}`,
     less: () => `${who}'s time on ${dayName(d.day)} went down from ${dur(d.before)} to ${dur(d.after)}: history was deleted or counted differently`,
     more: () => `${who} gained ${dur(d.seconds)} within ${dur(d.passed)}: history was counted differently, or it was recorded while offline`,
     paper: () => `${who} studied on paper from ${moment(d.from)} to ${moment(d.to)}: ${String(d.subject).replaceAll("_", " ").replace(/^./, c => c.toUpperCase())}${WHY[d.why] || ""}`,
@@ -248,10 +248,23 @@ function build() {
 
 /* Workouts, checked off by hand. Only in the browser that has the code. */
 const ticks = {};
+let gymBack = 0;                              // 1: yesterday's, logged late
 function buildWorkouts() {
   const p = bet.players.find(p => p.counts === "education");
   if (!p) return;
-  put($("#workouts h2"), `${p.name}'s workouts today`);
+  put($("#workouts h2"), `${p.name}'s workouts`);
+  for (const [back, name] of [[0, "Today"], [1, "Yesterday"]]) {
+    const b = el("button", name);
+    b.type = "button"; b.dataset.k = back;
+    b.onclick = () => {
+      if (gymBack === back || Object.values(ticks).some(x => x.busy)) return;
+      gymBack = back;
+      for (const x of Object.values(ticks)) { x.sure.hidden = true; x.typed = false; x.time.value = ""; }
+      put($("#workouts > p:last-child"), "");
+      draw();
+    };
+    $("#when").append(b);
+  }
   for (const k in WORKOUTS) {
     const row = el("div", "", "did"), name = el("label", ""), box = el("input", ""), when = el("label", "Ended at", "end"), time = el("input", ""), said = el("span", "", "muted"),
       sure = el("div", "", "sure"), yes = el("button", "Add"), no = el("button", "Cancel");
@@ -259,11 +272,17 @@ function buildWorkouts() {
     name.append(box, el("span", `${WORKOUTS[k][0]} (${WORKOUTS[k][2]})`));
     when.append(time);
     yes.type = no.type = "button";
-    sure.append(el("span", `Add ${WORKOUTS[k][2]}? This can't be undone.`), yes, no);
+    const really = el("span", "");
+    sure.append(really, yes, no);
     sure.hidden = true;
     row.append(name, when, said, sure);
     time.oninput = () => { ticks[k].typed = !!time.value; };
-    box.onchange = () => { sure.hidden = !box.checked; put($("#workouts > p:last-child"), ""); if (box.checked) yes.focus(); };
+    box.onchange = () => {
+      put($("#workouts > p:last-child"), "");
+      if (gymBack && box.checked && !time.value) { box.checked = false; put($("#workouts > p:last-child"), "First set when it ended yesterday."); time.focus(); return; }
+      put(really, `Add ${WORKOUTS[k][2]}${gymBack ? " to yesterday" : ""}? This can't be undone.`);
+      sure.hidden = !box.checked; if (box.checked) yes.focus();
+    };
     no.onclick = () => { box.checked = false; sure.hidden = true; box.focus(); };
     yes.onclick = () => add(k);
     ticks[k] = { box, time, when, said, sure, typed: false, busy: false };
@@ -278,8 +297,9 @@ async function add(k) {
   if (x.typed) {
     const [h, m] = x.time.value.split(":"), t = new Date((bet.now + (performance.now() - got) / 1000) * 1000);
     const now = t / 1000;
+    if (gymBack) t.setDate(t.getDate() - 1);
     t.setHours(h, m, 0, 0);
-    if (t / 1000 > now) { x.box.checked = false; put($("#workouts > p:last-child"), "That end time hasn't come yet."); return; }
+    if (t / 1000 > now) { x.box.checked = false; put($("#workouts > p:last-child"), "That end time hasn't come yet. For yesterday's, press Yesterday first."); return; }
     body.ended = t / 1000;
   }
   x.busy = x.box.disabled = true;
@@ -288,7 +308,7 @@ async function add(k) {
     const r = await ask("bet_workout", body);
     if (!r.ok) {
       const why = (await r.json()).message;
-      wrong = { "only today": "Only today's workouts can be added.",
+      wrong = { "only today": "Only today's and yesterday's workouts can be added.",
         "overlaps": "That's at the same time as the other one. Change the end time.", "already added": "It's added already.",
         "too many changes today": "That's too many changes for one day.", "not during the bet": "The bet isn't running." }[why] || "That didn't work. Try again.";
     } else { bet = await r.json(); got = performance.now(); x.typed = false; }
@@ -300,6 +320,13 @@ async function add(k) {
 function drawWorkouts(day) {
   if (!ticks.workout) return;
   $("#workouts").hidden = day === null;
+  if (day === null) return;
+  if (day === 0) gymBack = 0;
+  $("#when").parentNode.hidden = day === 0;
+  for (const b of $("#when").children) b.setAttribute("aria-pressed", b.dataset.k === String(gymBack));
+  put($("#workouts > p"), gymBack ? `For ${dayName(day - 1)}. Set when it ended, then check it. It changes that day's result, and What happened says it was added a day late. Each counts once a day and can't be undone.`
+    : "Check one when it's done. The time ends when you check it, unless you change the end. Each counts once a day and can't be undone.");
+  day -= gymBack;
   const p = bet.players.find(p => p.counts === "education"), mine = (p.workout_list || []).filter(w => w[3] === day);
   for (const k in ticks) {
     const x = ticks[k], w = mine.find(w => w[2] === k), clock = t => show(t, { hour: "2-digit", minute: "2-digit" });
@@ -309,7 +336,7 @@ function drawWorkouts(day) {
     x.box.disabled = !!w;
     x.when.hidden = !!w;
     put(x.said, w ? `${clock(w[0])} to ${clock(w[1])}` : "");
-    if (!x.typed && document.activeElement !== x.time) x.time.value = clock(bet.now + (performance.now() - got) / 1000);
+    if (!gymBack && !x.typed && document.activeElement !== x.time) x.time.value = clock(bet.now + (performance.now() - got) / 1000);
   }
 }
 
@@ -680,7 +707,13 @@ async function ask(what, body) {
   return fetch(API + what, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
                              body: JSON.stringify(body), signal: AbortSignal.timeout(9000) });
 }
-async function load() {
+let loading = false;
+async function load() {                       // one at a time, however slow the connection is
+  if (loading) return;
+  loading = true;
+  try { await fetchAll(); } finally { loading = false; }
+}
+async function fetchAll() {
   const code = decodeURIComponent(location.hash.slice(1));
   if (!code) { put($("#head"), "Open this page with the full link you were sent."); return; }
   try {
@@ -701,8 +734,8 @@ async function load() {
       if (lines.length < 1000) break;
     }
     asked = news.now - 60;                    // a little again, for a report that was being saved
-    const first = !bet;
-    bet = await r.json();
+    const board = await r.json(), first = !bet;
+    bet = board;
     got = performance.now();
     if (first) build();
     put($("#error"), "");
